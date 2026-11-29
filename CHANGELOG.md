@@ -7,6 +7,7 @@
 ## [2.0.0] - 2026-11-29
 
 影响面：hooks / scripts / gate 契约。回流 NAI3 会话验证过的通用改进。
+受影响项目：查无此地 mod、NAI3（2026-11-29 均已同步到 2.0.0）。
 
 ### Changed
 - `hooks/_shared.mjs` 集中导出 `SOURCE` / `MANIFEST` / `SKIP` / `isUiFile`，
@@ -30,6 +31,9 @@
 - `node scripts/skill-sync.mjs --update`，然后跑一次全量闸门。
 
 ## [1.0.0] - 2026-11-29
+
+影响面：hooks / scripts / harness 契约；首次引入版本号与项目锁。
+受影响项目：查无此地 mod（1.0.0 时唯一接入项目；同日随 2.0.0 升级）。
 
 ### Added
 - `VERSION` + `SKILL.md` 的 `metadata.version`：skill 第一次有了可比较的版本号。
