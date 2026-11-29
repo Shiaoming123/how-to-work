@@ -157,6 +157,7 @@ skill 有版本号（`VERSION`，与 SKILL.md 的 `metadata.version` 同步）�
 - `harness.mjs --check`：无锁 → warning；minor 落后 → warning；major 不一致 → problem。
 - `hooks/session-check.mjs`（SessionStart）：开工时提示漂移，不阻断会话。
 - `scripts/skill-sync.mjs --status`：一次列出所有本地项目的锁版本、内容与 hooks 漂移。
+- 项目设置 `skill.autoUpdate: true` 时，SessionStart 会自动快进拉取并同步；离线 / 脏工作区 / 分叉跳过。
 
 ### 同步与本地补丁
 

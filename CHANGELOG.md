@@ -4,6 +4,23 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.3.0] - 2026-11-29
+
+影响面：hooks / scripts + harness 契约（新增可选能力；`autoUpdate` 默认关闭）。
+受影响项目：NAI3、查无此地 mod（minor，闸门只提示落后；跑 `--update` 后消除）。
+
+### Added
+- `scripts/skill-sync.mjs --auto`：项目开启 `skill.autoUpdate` 后，SessionStart 自动
+  `git fetch` → 仅快进合并 `origin/master` → 复用三方同步；离线/脏工作区/分叉静默跳过，
+  冲突写 `.upstream` 并点名，退出码始终 0（不阻断会话）。
+- `hooks/session-check.mjs`：先自动下发再校验；SessionStart 超时模板 10s → 25s。
+- `harness.json` 的 `skill` 段新增 `autoUpdate` / `allowMajor`；`--update` 写锁时保留这两个键。
+
+### Compatibility
+- 默认关闭：未设置 `autoUpdate: true` 的项目不联网、不改文件。
+- major 版本默认不自动合并，需 `allowMajor: true`。
+- 只 `--ff-only`，不 reset、不 force；分叉/本地改动一律保留。
+
 ## [2.2.0] - 2026-11-29
 
 影响面：规则文本 + 新增 reference（不改 hooks/scripts 行为）。

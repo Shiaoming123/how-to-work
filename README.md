@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 2.2.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
+**版本** 2.3.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
 
 ## 这是什么
 
@@ -126,6 +126,16 @@ node scripts/skill-sync.mjs --status --strict
 
 冲突解决后跑 `--update --resolve <路径>`，把当前本地版本登记为新的补丁基线。
 已登记的补丁是预期状态，`--strict` 不会因此报错。
+
+### 自动下发（可选）
+
+项目在 `.workrules/harness.json` 的 `skill` 段设置 `autoUpdate: true` 后，
+每次 SessionStart 会自动 `git fetch` → 仅快进合并 `origin/master` → 复用 `--update` 同步，
+不需要逐个项目手工维护。默认关闭。
+
+- 离线、skill 工作区有本地改动、或与远端分叉：静默跳过，项目照常工作。
+- 有冲突：写 `<file>.upstream` 并在会话里点名。
+- major 版本默认不自动合并；确认后设置 `allowMajor: true`。
 
 ## 版本与发布
 

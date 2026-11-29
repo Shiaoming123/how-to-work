@@ -7,7 +7,9 @@
  *
  * 输出：systemMessage 给用户；additionalContext 给 agent。
  */
+import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { findProjectRoot } from './_shared.mjs'
 
@@ -20,14 +22,32 @@ try {
   process.exit(0)
 }
 
-const config = mod.readHarnessConfig(root)
+let config = mod.readHarnessConfig(root)
 if (!config) process.exit(0)
 
-const { problems, warnings } = mod.checkSkillLock(root, config)
-const issues = [...problems, ...warnings]
-if (!issues.length) process.exit(0)
+/* 项目开启自动下发时：先拉取+同步，再校验；离线/脏工作区/冲突都由脚本内部处理。 */
+const notices = []
+if (config.skill?.autoUpdate === true) {
+  const script = path.join(root, 'scripts', 'skill-sync.mjs')
+  if (fs.existsSync(script)) {
+    const r = spawnSync(process.execPath, [script, '--auto'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 20000,
+      windowsHide: true,
+    })
+    const line = (r.stdout || '').trim().split('\n').filter(Boolean).pop()
+    if (line) notices.push(line)
+    config = mod.readHarnessConfig(root)
+    if (!config) process.exit(0)
+  }
+}
 
-const msg = `[how-to-work] skill 锁需要处理：\n${issues.map((i) => `· ${i}`).join('\n')}\n跑 node scripts/skill-sync.mjs --status 查看所有项目。`
+const { problems, warnings } = mod.checkSkillLock(root, config)
+const lines = [...notices, ...problems, ...warnings]
+if (!lines.length) process.exit(0)
+
+const msg = `[how-to-work] skill 状态：\n${lines.map((i) => `· ${i}`).join('\n')}\n跑 node scripts/skill-sync.mjs --status 查看所有项目。`
 
 process.stdout.write(
   JSON.stringify({

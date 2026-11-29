@@ -4,6 +4,7 @@
  *
  *   node scripts/skill-sync.mjs --status [--roots D:\Project] [--json] [--strict]
  *   node scripts/skill-sync.mjs --update [--project <path>] [--dry] [--force] [--accept a,b] [--resolve a,b]
+ *   node scripts/skill-sync.mjs --auto [--project <path>]   SessionStart 自动下发（需 skill.autoUpdate）
  *   node scripts/skill-sync.mjs --hash
  *
  * 同步规则（三方判断，不静默覆盖）：
@@ -17,6 +18,8 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import {
   CHANGELOG_FILE,
   CORE_ASSETS,
@@ -27,6 +30,7 @@ import {
   compareVersions,
   computeTreeHash,
   hashFile,
+  majorOf,
   readHarnessConfig,
   readVersion,
   resolveSkillRoot,
@@ -160,6 +164,95 @@ if (has('--hash')) {
   process.exit(0)
 }
 
+/* --------------------------------------------- --auto（SessionStart 自动下发） */
+if (has('--auto')) {
+  const project = resolveProject()
+  const config = project ? readHarnessConfig(project) : null
+  if (!project || !config?.skill?.autoUpdate) process.exit(0)
+
+  const pin = config[PIN_KEY]
+  const allowMajor = pin?.allowMajor === true
+  const notes = []
+
+  const git = (gitArgs, timeout = 8000) =>
+    spawnSync('git', gitArgs, {
+      cwd: skillRoot,
+      encoding: 'utf8',
+      timeout,
+      windowsHide: true,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    })
+
+  try {
+    if (!fs.existsSync(path.join(skillRoot, '.git'))) {
+      notes.push('skill 不是 git 检出，跳过自动拉取')
+    } else if (git(['status', '--porcelain']).stdout?.trim()) {
+      notes.push('skill 工作区有本地改动，跳过自动拉取')
+    } else {
+      const fetched = git(['fetch', '--quiet', '--prune', 'origin'])
+      if (fetched.status === 0) {
+        const local = git(['rev-parse', 'HEAD']).stdout?.trim()
+        const remote = git(['rev-parse', 'origin/master']).stdout?.trim()
+        if (local && remote && local !== remote) {
+          const ancestor = git(['merge-base', '--is-ancestor', local, remote])
+          if (ancestor.status !== 0) {
+            notes.push('本地与远端已分叉，跳过自动拉取')
+          } else {
+            const remoteVersion = git(['show', 'origin/master:VERSION']).stdout?.trim()
+            const current = readVersion(skillRoot)
+            if (
+              remoteVersion &&
+              compareVersions(remoteVersion, current) > 0 &&
+              majorOf(remoteVersion) !== majorOf(current) &&
+              !allowMajor
+            ) {
+              notes.push(`远端 ${remoteVersion} 是 major，未允许自动升级`)
+            } else {
+              const merged = git(['merge', '--ff-only', '--quiet', 'origin/master'], 10000)
+              if (merged.status === 0) notes.push(`已拉取 ${current} → ${remoteVersion || '新版本'}`)
+              else notes.push('自动合并失败，保留本地')
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    /* 离线 / 超时 / 无凭据：静默 */
+  }
+
+  const nowVersion = readVersion(skillRoot)
+  const nowTree = computeTreeHash(skillRoot)
+  let need = pin?.version !== nowVersion || pin?.treeHash !== nowTree
+  if (!need) {
+    for (const rel of CORE_ASSETS) {
+      const dest = path.join(project, assetDest(rel))
+      if (!fs.existsSync(dest) || (pin.assets?.[rel] && hashFile(dest) !== pin.assets[rel])) {
+        need = true
+        break
+      }
+    }
+  }
+
+  if (pin?.conflicts?.length) {
+    notes.push('存在未解决冲突，跳过自动同步')
+  } else if (need) {
+    const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--update', '--project', project], {
+      cwd: project,
+      encoding: 'utf8',
+      timeout: 20000,
+      windowsHide: true,
+    })
+    const out = `${child.stdout || ''}\n${child.stderr || ''}`
+    const conflict = out.split('\n').find((line) => /conflict|冲突/.test(line))
+    if (conflict) notes.push(conflict.trim())
+    else if (child.status === 0) notes.push(`已同步到 ${nowVersion || '新版本'}`)
+    else notes.push('自动同步未完成')
+  }
+
+  if (notes.length) console.log(`skill 自动下发：${notes.join('；')}`)
+  process.exit(0)
+}
+
 if (has('--update')) {
   const project = resolveProject()
   if (!project) fail(`找不到项目根（需要有 ${HARNESS_REL}；或用 --project 指定）`)
@@ -238,6 +331,7 @@ if (has('--update')) {
   }
   if (!dry) {
     config[PIN_KEY] = {
+      ...(oldPin || {}),
       name: 'how-to-work',
       version: installed,
       treeHash: tree,
