@@ -1,0 +1,13 @@
+{
+  "$comment": "复制到项目根，由 hooks 与 gate 自动维护。临时目录前缀的权威来源是 .workrules/harness.json（harness 契约）；这里的 tempPrefixes 仅作旧项目回退，新项目留空数组。",
+  "dirty": [],
+  "lastAudit": null,
+  "lastGate": null,
+  "gateGreen": false,
+  "reviewedPages": [],
+  "lastReview": null,
+  "pendingRules": [],
+  "lastDirtyFiles": [],
+  "stopBlockCount": 0,
+  "tempPrefixes": []
+}

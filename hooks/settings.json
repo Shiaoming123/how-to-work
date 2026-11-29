@@ -1,0 +1,51 @@
+{
+  "$comment": "复制到项目的 .claude/settings.json。四个 hook 分别负责：开工校验 skill 锁、记脏、拦住收工、记录审计结论。命令用 $CLAUDE_PROJECT_DIR 定位，不依赖当前工作目录；Codex 读取同结构的 hooks.json（PascalCase 事件名）。没有 .dev-state.json 的项目会自动静默通过。",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-check.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/mark-dirty.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-gate.mjs\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-review.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
