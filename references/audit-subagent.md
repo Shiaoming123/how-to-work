@@ -30,6 +30,19 @@
 中间每完成一块独立交互（抽屉、筛选弹层、拖拽）各起一轮。
 **把终审省掉是最常见的偷懒**——它会放过所有"规则没覆盖到但人一眼看出"的问题。
 
+## 先选一份外援清单
+
+派审计子 agent 前，按改动类型选一份现成检查项并入 prompt：
+
+- 未提交代码：`everything-claude-code:code-review`（安全 + 质量清单）
+- 已提交、有 BASE/HEAD：`superpowers:requesting-code-review`（独立 reviewer 模板）
+- 认证 / 输入 / 密钥 / 上传：加 `security-review`
+- 界面 / 设计系统：加 `apple-design`（Apple 平台）或 `agent-design-system-builder`（有设计契约）
+- 收尾声明：`superpowers:verification-before-completion`（新鲜证据铁律）
+
+外援只提供检查项；结论仍由本审计子 agent 给出，最后一行仍写 `AUDIT: <页面名>`。
+外援不可用时直接用下面的模板。登记表见 `references/external-skills.md`。
+
 ## 任务模板
 
 给子 agent 的 prompt 必须**自包含**（它看不到你的对话）：

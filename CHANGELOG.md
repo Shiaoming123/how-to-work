@@ -4,6 +4,19 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.2.0] - 2026-11-29
+
+影响面：规则文本 + 新增 reference（不改 hooks/scripts 行为）。
+受影响项目：NAI3、查无此地 mod（minor，闸门只提示落后；跑 `--update` 后消除）。
+
+### Added
+- `references/external-skills.md`：计划/审计/验证/安全/UI 的外援登记表、回退与迭代机制。
+- `plan-first.md` 默认接 `superpowers:writing-plans`；`audit-subagent.md` 默认并入 `code-review` 清单。
+
+### Changed
+- `SKILL.md`：铁律 1 与开发循环第 7 步写清默认外援；references 表新增登记表入口。
+- `README.md`：补「外部 skill（可选）」与回退说明。
+
 ## [2.1.0] - 2026-11-29
 
 影响面：scripts（锁的判定范围）+ 仅文档。

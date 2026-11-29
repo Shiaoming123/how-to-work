@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 2.1.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
+**版本** 2.2.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
 
 ## 这是什么
 
@@ -170,6 +170,18 @@ node scripts/skill-sync.mjs --status --strict
 | Stop hook 不生效 | `settings.json` 未接线或项目无 `.dev-state.json` | 按「接线 hooks」补齐 |
 | 删临时目录报 EBUSY | Chrome 子进程仍持有句柄 | 已内置 `maxRetries`；仍失败时先关进程 |
 | Codex 没有开工提醒 | Codex 侧 `SessionStart` 尚未实测 | 以 `harness --check` 与 `--status` 为准 |
+
+## 外部 skill（可选）
+
+计划与审计默认复用宿主已有的 skill，不重复造规则：
+
+- 计划：`superpowers:writing-plans` → 用 `executing-plans` 执行
+- 未提交代码审计：`everything-claude-code:code-review`
+- 已提交审计：`superpowers:requesting-code-review`
+- 收尾验证：`superpowers:verification-before-completion`
+- 安全：`security-review`；UI：`apple-design` / `agent-design-system-builder`
+
+缺失时回退到本 skill 的 `plan-first` / `audit-subagent`，不阻断。完整登记表见 `references/external-skills.md`。
 
 ## 边界与已知限制
 

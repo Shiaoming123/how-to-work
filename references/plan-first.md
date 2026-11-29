@@ -1,5 +1,12 @@
 # 先 plan，再动手
 
+## 默认先用外援 plan
+
+宿主有 `superpowers:writing-plans` 时，先用它产出计划（默认存 `docs/superpowers/plans/`），
+再按本文补齐四件事：**影响面、数值验收、依赖顺序、回滚**。
+执行用 `superpowers:executing-plans` 或 `subagent-driven-development`；没有这些 skill 时用本文模板。
+外援只负责“把计划写全”，不改变“一步一验”和“不划本轮范围”的纪律。
+
 ## 为什么这条要单列成铁律
 
 不 plan 的代价不是"慢"，是**改一处坏一处，然后回头修坏的那处，再坏第三处**。
