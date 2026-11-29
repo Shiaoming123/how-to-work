@@ -239,6 +239,9 @@ if (has('--auto')) {
     /* 工作区有未提交内容时，树哈希反映的不是已发布版本，不能拿去改写项目锁 */
   } else if (pin?.conflicts?.length) {
     notes.push('存在未解决冲突，跳过自动同步')
+  } else if (pin && compareVersions(nowVersion, pin.version) < 0) {
+    /* 本地装的是旧版（例如手动切了旧 tag），不能把项目锁降级 */
+    notes.push(`已安装 ${nowVersion} 低于项目锁 ${pin.version}，跳过自动同步`)
   } else if (need) {
     const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--update', '--project', project], {
       cwd: project,
