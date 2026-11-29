@@ -113,8 +113,11 @@ const ourProcesses = () => {
     })
 }
 
-for (const p of ourProcesses()) {
+const procs = ourProcesses()
+const procCmd = new Map()
+for (const p of procs) {
   const cmd = String(p.CommandLine || '')
+  procCmd.set(Number(p.ProcessId), cmd)
   const isBrowser = /chrome|msedge/i.test(p.Name || cmd)
   const isOurs = OWN_TEST.test(cmd)
   report.processes.push({
@@ -166,7 +169,10 @@ const OUR_PORTS = Object.fromEntries(
 const cdpPorts = []
 for (const l of listening()) {
   const known = OUR_PORTS[l.port]
-  const isCdp = l.port >= 9300 && l.port <= 9400
+  const cmd = procCmd.get(l.pid) || ''
+  /* 按进程命令行里的 --remote-debugging-port 认 CDP，不写死端口段：
+     9300-9400 里可能坐着 Elasticsearch 之类与浏览器无关的服务。 */
+  const isCdp = /--remote-debugging-port(?:=|\s)/.test(cmd)
   if (!known && !isCdp) continue
   report.ports.push({ port: l.port, pid: l.pid, note: known ? known.label : 'CDP 调试端口' })
   if (isCdp) cdpPorts.push(l.port)
@@ -174,6 +180,8 @@ for (const l of listening()) {
 
 /* ------------------------------------------------------------ 3. 临时目录 */
 const RECENT_MS = 60 * 60 * 1000
+/* 浏览器存活时会周期性写 profile（实测约 8.5 分钟一次）；mtime 新也算“在用” */
+const IDLE_MS = 15 * 60 * 1000
 const tmp = os.tmpdir()
 try {
   for (const name of fs.readdirSync(tmp)) {
@@ -186,12 +194,17 @@ try {
       continue
     }
     if (!st.isDirectory()) continue
+    const born = st.birthtimeMs || st.ctimeMs || st.mtimeMs
+    const age = Date.now() - born
+    const idle = Date.now() - st.mtimeMs
     report.tempDirs.push({
       name,
       bytes: dirSize(full),
       mtime: st.mtime.toISOString(),
-      /* 1 小时内的目录视为「可能在用」：审计正跑到一半时 Stop hook 不该拦 */
-      active: Date.now() - st.mtimeMs < RECENT_MS,
+      created: new Date(born).toISOString(),
+      /* 创建不到 1 小时，或 15 分钟内有写入：仍活着的浏览器会周期性刷新 profile，
+         只看创建时间会把长跑审计误报成残留，只看 mtime 又会永远跳过孤儿目录。 */
+      active: age < RECENT_MS || idle < IDLE_MS,
     })
   }
 } catch {}

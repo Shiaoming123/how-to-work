@@ -66,9 +66,15 @@ const main = async () => {
   pages = pages.filter((p) => p && !/^[<（(]/.test(p) && !/^(page|页面名|xxx)$/i.test(p))
   if (!pages.length) return
 
+  const now = new Date().toISOString()
   state.reviewedPages = Array.isArray(state.reviewedPages) ? state.reviewedPages : []
-  for (const page of pages) if (!state.reviewedPages.includes(page)) state.reviewedPages.push(page)
-  state.lastReview = new Date().toISOString()
+  state.reviewedAt = state.reviewedAt && typeof state.reviewedAt === 'object' ? state.reviewedAt : {}
+  for (const page of pages) {
+    if (!state.reviewedPages.includes(page)) state.reviewedPages.push(page)
+    /* 每页单独记时间：同一次审计可能只覆盖其中一页，不能只靠全局 lastReview */
+    state.reviewedAt[page] = now
+  }
+  state.lastReview = now
   state.stopBlockCount = 0
   writeState(root, state)
 }

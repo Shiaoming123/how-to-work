@@ -4,6 +4,31 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.0.0] - 2026-11-29
+
+影响面：hooks / scripts / gate 契约。回流 NAI3 会话验证过的通用改进。
+
+### Changed
+- `hooks/_shared.mjs` 集中导出 `SOURCE` / `MANIFEST` / `SKIP` / `isUiFile`，
+  `mark-dirty` 与 `stop-gate` 不再各存一份正则。`checks/` 保留在 SOURCE 里。
+- `hooks/record-review.mjs` 记录每页 `reviewedAt`；`mark-dirty.mjs` 页面改动后同时清掉该页时间戳。
+- `hooks/stop-gate.mjs`：
+  - git 工作区兜底：用 Bash 改源码时 PostToolUse 不触发，git 仍能看到；
+  - 按页 mtime 与 `reviewedAt` 判断审计是否过期，不再只信 `lastDirtyFiles`；
+  - 临时目录按创建时间 + 15 分钟无写入判断，避免活着的浏览器 profile 被误删或永久漏删。
+- `scripts/clean-temp.mjs` / `scripts/lib/temp-guard.mjs`：同样改为创建时间 + 空闲阈值；
+  Windows 删除加 `maxRetries`，吃掉 Chrome 子进程残留句柄导致的 EBUSY。
+- `scripts/inspect-system.mjs`：按进程命令行里的 `--remote-debugging-port` 识别 CDP，
+  不再写死 9300–9400。
+- `scripts/gate.mjs` 模板记录 `lastFullGate` 与 `gateChanges`（全量闸门的起点与工作区快照）。
+
+### Compatibility
+- 旧闸门没有 `lastFullGate` → 回退 `lastGate`；没有 `gateChanges` 快照 → 不因删除文件阻断。
+- 本地改过 `stop-gate` / `gate` 的项目，按 `.upstream` 合并，或用 `--resolve` 登记合并结果。
+
+### Migration
+- `node scripts/skill-sync.mjs --update`，然后跑一次全量闸门。
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

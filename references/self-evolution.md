@@ -172,6 +172,7 @@ skill 有版本号（`VERSION`，与 SKILL.md 的 `metadata.version` 同步）�
 本地改动不静默覆盖。合并 `.upstream` 后再跑一次 `--update`。
 首次接入时没有 base，旧副本会被当成"本地改动"；确认上游更完整的文件用
 `--accept <技能相对路径>` 覆盖（自动留 `.bak-*`）。
+人工合并完成后，用 `--resolve <技能相对路径>` 把当前本地版本登记为新的补丁基线（不复制上游）。
 项目 `.gitignore` 加 `*.upstream` 与 `*.bak-*`，同步产物不进版本库。
 可选资产（`inspect-system.mjs` / `clean-temp.mjs` / `temp-guard.mjs`）项目没有就不添加。
 哈希按 LF 归一化，CRLF checkout 不会误报。

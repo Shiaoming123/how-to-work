@@ -6,12 +6,13 @@
  *   - 顺序执行，任一失败立即返回非零（不攒一堆错误一起喷）
  *   - 每步打印耗时，方便发现变慢的那一步
  *   - 无论成败都回写 .dev-state.json：
- *       成功 → dirty 清空、gateGreen=true、lastGate=now
+ *       成功 → dirty 清空、gateGreen=true、lastGate=now、lastFullGate=起点、gateChanges=起点快照
  *       失败 → gateGreen=false、lastGate=now
  *     这是 Stop hook 能放行的唯一依据 —— 缺了这段，"跑完闸门自动变绿"就是假的。
+ *     起点与快照让 Stop hook 能区分"闸门已经覆盖的未提交改动"和"闸门之后才改的"。
  *   - 支持 --quick（跳过截图）与 --pages= 限定范围
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -19,6 +20,9 @@ const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(import.meta.dirname,
 const STATE = path.join(ROOT, '.dev-state.json')
 const args = process.argv.slice(2)
 const quick = args.includes('--quick')
+/* 全量闸门的起点与起点时的工作区快照：只有起点之前的改动才算被这次闸门覆盖 */
+const STARTED_AT = new Date().toISOString()
+const GATE_BASELINE = gitChanges()
 
 const run = (cmd, argv, label) =>
   new Promise((resolve) => {
@@ -71,6 +75,8 @@ function mark(green) {
   s.gateGreen = green
   s.lastGate = new Date().toISOString()
   if (green) {
+    s.lastFullGate = STARTED_AT
+    s.gateChanges = GATE_BASELINE
     s.dirty = []
     s.stopBlockCount = 0
     s.lastAudit = s.lastGate
@@ -79,6 +85,23 @@ function mark(green) {
     fs.writeFileSync(STATE, JSON.stringify(s, null, 2), 'utf8')
   } catch {
     /* 忽略 */
+  }
+}
+
+/** 与 .claude/hooks/stop-gate.mjs 的 gitChangedFiles 保持一致（-z 避免路径转义） */
+function gitChanges() {
+  try {
+    const out = execFileSync(
+      'git',
+      ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'],
+      { cwd: ROOT, encoding: 'utf8', timeout: 5000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+    )
+    return out
+      .split('\0')
+      .filter(Boolean)
+      .map((s) => s.slice(3))
+  } catch {
+    return []
   }
 }
 

@@ -25,18 +25,35 @@ import path from 'node:path'
 /** 已注册清理的目录，进程退出时统一删 */
 const owned = new Set()
 let hooked = false
+/* 浏览器存活时会周期性写 profile（实测约 8.5 分钟一次），mtime 新不代表目录没人用。
+   先由 sweepStaleBrowsers 杀进程，等 idle 超过这个阈值再删目录。 */
+const STALE_IDLE_MS = 15 * 60 * 1000
 
 const rm = (dir) => {
   try {
-    fs.rmSync(dir, { recursive: true, force: true })
+    /* Windows 上 taskkill 返回时 Chrome 子进程可能还握着 profile 句柄；
+       rmSync 的 maxRetries 能吃掉 EBUSY/EPERM，删不掉就留给 sweepOld。 */
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   } catch {
     /* 删不掉就算了，下次 sweepOld 会兜住 */
   }
 }
 
+/* 同步等待：退出钩子里没有 await 的机会，但删除前必须给 Windows 释放句柄的时间。
+   Atomics.wait 不忙等，也不依赖平台命令。 */
+const sleepSync = (ms) => {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch {}
+}
+
 const cleanupAll = () => {
-  for (const dir of owned) rm(dir)
+  const dirs = [...owned]
   owned.clear()
+  for (const dir of dirs) {
+    sleepSync(300)
+    rm(dir)
+  }
 }
 
 const installHooks = () => {
@@ -91,7 +108,11 @@ export const sweepOld = (prefix, maxAgeMs = 10 * 60 * 1000) => {
       try {
         const st = fs.statSync(full)
         if (!st.isDirectory()) continue
-        if (now - st.mtimeMs < maxAgeMs) continue
+        /* 用创建时间判年龄：活着的浏览器会持续刷新 mtime，只看 mtime 永远删不掉 14 小时前的孤儿目录 */
+        const born = st.birthtimeMs || st.ctimeMs || st.mtimeMs
+        if (now - born < maxAgeMs) continue
+        /* mtime 还新 = 浏览器可能还活着；先交给 sweepStaleBrowsers 杀进程，不要删正在写的 profile */
+        if (now - st.mtimeMs < STALE_IDLE_MS) continue
         /* 不删自己正在用的 */
         if (owned.has(full)) continue
         rm(full)
@@ -129,10 +150,14 @@ export const killTree = (pid) => {
 export const sweepStaleBrowsers = (match) => {
   let n = 0
   try {
+    /* 只认 --user-data-dir=<本项目前缀>-*，不再对整条命令行做子串匹配：
+       否则用户自己打开的、命令行里恰好含 "nai3-motion" 的浏览器也会被 taskkill /T。 */
+    const safe = String(match).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const profileRe = `--user-data-dir="?[^"]*[\\\\/]${safe}-`
     if (process.platform === 'win32') {
       const out = spawnSync(
         'powershell',
-        ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match '${match}' } | Select-Object -ExpandProperty ProcessId`],
+        ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match '${profileRe}' } | Select-Object -ExpandProperty ProcessId`],
         { encoding: 'utf8', timeout: 15000, windowsHide: true },
       ).stdout || ''
       for (const pid of out.split('\n').map((s) => s.trim()).filter(Boolean)) {
@@ -140,7 +165,7 @@ export const sweepStaleBrowsers = (match) => {
         n++
       }
     } else {
-      const out = spawnSync('pgrep', ['-f', match], { encoding: 'utf8', timeout: 10000 }).stdout || ''
+      const out = spawnSync('pgrep', ['-f', profileRe], { encoding: 'utf8', timeout: 10000 }).stdout || ''
       for (const pid of out.split('\n').map((s) => s.trim()).filter(Boolean)) {
         killTree(Number(pid))
         n++
@@ -154,6 +179,8 @@ export const sweepStaleBrowsers = (match) => {
 export const releaseProfile = (dir) => {
   if (!dir) return
   owned.delete(dir)
+  /* 给 Windows 释放文件句柄留时间，再交给带重试的 rm */
+  sleepSync(300)
   rm(dir)
 }
 

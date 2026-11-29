@@ -25,10 +25,11 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { findProjectRoot, readState, writeState, readPayload, emit } from './_shared.mjs'
+import { findProjectRoot, readState, writeState, readPayload, emit, SOURCE, MANIFEST, SKIP, isUiFile } from './_shared.mjs'
 
 const MAX_BLOCKS = 3
 const TEMP_MAX_AGE_MS = 60 * 60 * 1000
+const TEMP_IDLE_MS = 15 * 60 * 1000
 
 /** 临时目录前缀：契约是权威，`.dev-state.json` 作为旧项目回退（与 harness.mjs 同序） */
 function tempPrefixes(root, state) {
@@ -48,7 +49,8 @@ function tempLeftovers(root, state) {
   const prefixes = tempPrefixes(root, state)
   if (!prefixes.length) return []
   const tmp = os.tmpdir()
-  const cutoff = Date.now() - TEMP_MAX_AGE_MS
+  const now = Date.now()
+  const cutoff = now - TEMP_MAX_AGE_MS
   const out = []
   try {
     for (const name of fs.readdirSync(tmp)) {
@@ -56,7 +58,9 @@ function tempLeftovers(root, state) {
       const full = path.join(tmp, name)
       try {
         const st = fs.statSync(full)
-        if (st.isDirectory() && st.mtimeMs < cutoff) out.push(full)
+        /* 按创建时间判年龄；mtime 会被活着的浏览器持续刷新，不能单独当依据 */
+        const born = st.birthtimeMs || st.ctimeMs || st.mtimeMs
+        if (st.isDirectory() && born < cutoff && now - st.mtimeMs > TEMP_IDLE_MS) out.push(full)
       } catch {
         /* 正在被别的进程使用就跳过 */
       }
@@ -89,7 +93,7 @@ function systemProblems(root, state) {
       /* 检查脚本自身出错 → 退回通用扫描，不能因此卡死收工 */
     }
   }
-  return tempLeftovers(root, state).map((d) => `  · ${path.basename(d)}（超过 1 小时）`)
+  return tempLeftovers(root, state).map((d) => `  · ${path.basename(d)}（超过 1 小时且 15 分钟无写入）`)
 }
 
 /**
@@ -118,27 +122,152 @@ function harnessProblems(root) {
   }
 }
 
+const pageOf = (file) => path.basename(file).replace(/\.(tsx|jsx|vue|svelte)$/i, '')
+
+/**
+ * 第 3 条兜底 A：git 工作区里改过的文件。
+ * PostToolUse 只挂 Edit/Write；用 Bash 改源码时 hook 不会触发，但 git 仍看得到。
+ *
+ * 盲区：Bash 改完源码直接 commit，工作区会变干净，这里也看不到。
+ * 约定：任何 Bash 改动必须在 commit 前跑 `node scripts/gate.mjs`（见 .workrules/rules.md 第 9 条）。
+ */
+function gitChangedFiles(root) {
+  try {
+    /* -z + core.quotePath=false：中文/空格路径原样返回，不经过 git 的引号转义；
+       --no-renames 把重命名拆成 D + ??，避免一行两个路径的解析歧义。 */
+    const out = execFileSync(
+      'git',
+      ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 5000,
+        /* 大仓库/大量未跟踪文件时默认 1MB 会 ENOBUFS，catch 后返回 [] = 静默关掉兜底 */
+        maxBuffer: 8 * 1024 * 1024,
+        windowsHide: true,
+      },
+    )
+    return out
+      .split('\0')
+      .filter(Boolean)
+      .map((s) => s.slice(3))
+  } catch {
+    return []
+  }
+}
+
+/** 第 3 条兜底 B：列出各源码目录下的 UI 文件，供「文件 mtime vs 每页审计时间」比对 */
+function uiFiles(root) {
+  const roots = ['web/src', 'src', 'app', 'components', 'pages']
+    .map((p) => path.join(root, p))
+    .filter((p) => fs.existsSync(p))
+  const skip = /(^|[\\/])(node_modules|dist|\.cache|Temp|library|\.git)([\\/]|$)/i
+  const out = []
+  const walk = (dir, depth) => {
+    if (depth > 6) return
+    let ents
+    try {
+      ents = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of ents) {
+      const full = path.join(dir, e.name)
+      if (skip.test(full)) continue
+      if (e.isDirectory()) {
+        walk(full, depth + 1)
+        continue
+      }
+      if (!/\.(tsx|jsx|vue|svelte)$/i.test(e.name)) continue
+      const rel = path.relative(root, full).split(path.sep).join('/')
+      if (!isUiFile(rel)) continue
+      try {
+        out.push({ file: rel, mtimeMs: fs.statSync(full).mtimeMs })
+      } catch {
+        /* 读不到就跳过 */
+      }
+    }
+  }
+  for (const dir of roots) walk(dir, 0)
+  return out
+}
+
 const main = async () => {
   const root = findProjectRoot()
   const state = readState(root)
   if (!state) return
 
   const payload = await readPayload()
-  const dirty = Array.isArray(state.dirty) ? state.dirty : []
+  const gitChanged = gitChangedFiles(root)
+  /* 只认全量闸门：--fast / --page / --theme 只推进 lastGate；
+     --quick 仍跑全部判定步骤（只是不截全量截图），算全量，所以它也会写 lastFullGate。 */
+  const lastFullGateMs = Date.parse(state.lastFullGate || state.lastGate || '')
+  const gated = new Set(Array.isArray(state.gateChanges) ? state.gateChanges : [])
+  const gitDirty = gitChanged.filter((f) => {
+    if (!(SOURCE.test(f) || MANIFEST.test(f)) || SKIP.test(f)) return false
+    const abs = path.join(root, f)
+    try {
+      /* 全量闸门开始之后又改的文件才算 dirty；已经过闸门但还没提交的文件不能一直拦 */
+      return !Number.isFinite(lastFullGateMs) || fs.statSync(abs).mtimeMs > lastFullGateMs
+    } catch {
+      /* 删除的文件没有 mtime：闸门开始时它已经不在了才算已验过；
+         闸门之后才删的，不在快照里，必须重新跑闸门。 */
+      if (!fs.existsSync(abs)) return Array.isArray(state.gateChanges) ? !gated.has(f) : false
+      return true
+    }
+  })
+  const dirty = [...new Set([...(Array.isArray(state.dirty) ? state.dirty : []), ...gitDirty])]
   const green = state.gateGreen === true
   const reviewed = Array.isArray(state.reviewedPages) ? state.reviewedPages : []
 
   /* 第 3 条：改过的组件/页面必须有独立审计记录。
-     页面名取文件名（Gallery.tsx），不依赖中英映射表。 */
-  const touched = [
-    ...new Set(
-      (Array.isArray(state.lastDirtyFiles) ? state.lastDirtyFiles : [])
-        .filter((f) => /\.(tsx|jsx|vue|svelte)$/.test(f))
-        .filter((f) => /(pages|components)[\\/]/.test(f))
-        .map((f) => path.basename(f).replace(/\.(tsx|jsx|vue|svelte)$/, '')),
-    ),
-  ]
-  const missing = touched.filter((t) => !reviewed.includes(t))
+     页面名取文件名（Gallery.tsx），不依赖中英映射表。
+     不能只信 lastDirtyFiles：PostToolUse 漏触发时它不会更新，旧审计也不会失效。
+     所以再用 git 工作区 + 每页审计时间兜底。 */
+  const reviewedAt = state.reviewedAt && typeof state.reviewedAt === 'object' ? state.reviewedAt : {}
+  const lastReviewMs = Date.parse(state.lastReview || '')
+  const candidates = new Map()
+  /* 记录来源：git 变化是“这次真的改了”，lastDirtyFiles 可能混着上一轮的旧记录，
+     uiFiles 只是基线，用来兜住“有 reviewedAt 但已过期”的页面。 */
+  const add = (file, mtimeMs, kind) => {
+    const page = pageOf(file)
+    const prev = candidates.get(page) || { mtimeMs: 0, git: false, dirty: false }
+    candidates.set(page, {
+      mtimeMs: Math.max(prev.mtimeMs, mtimeMs || 0),
+      git: prev.git || kind === 'git',
+      dirty: prev.dirty || kind === 'dirty',
+    })
+  }
+  const addPath = (f, kind) => {
+    const abs = path.isAbsolute(f) ? f : path.join(root, f)
+    try {
+      add(f, fs.statSync(abs).mtimeMs, kind)
+    } catch {
+      add(f, 0, kind)
+    }
+  }
+  for (const f of (Array.isArray(state.lastDirtyFiles) ? state.lastDirtyFiles : []).filter(isUiFile)) {
+    addPath(f, 'dirty')
+  }
+  for (const f of gitChanged.filter(isUiFile)) addPath(f, 'git')
+  /* uiFiles 只补“记录过审计时间”的页面：旧页面没有时间戳，不能一次性算成缺失 */
+  for (const { file, mtimeMs } of uiFiles(root)) {
+    if (Object.prototype.hasOwnProperty.call(reviewedAt, pageOf(file))) add(file, mtimeMs, 'baseline')
+  }
+  const missing = []
+  for (const [page, info] of candidates) {
+    const auditedAt = Date.parse(reviewedAt[page] || '')
+    if (!reviewed.includes(page)) missing.push(page)
+    else if (Number.isFinite(auditedAt)) {
+      if (info.mtimeMs > auditedAt) missing.push(page)
+    } else if (info.git) {
+      /* 工作区里改了、又没有这页的审计时间 → 不能靠旧的 reviewedPages 蒙混过关 */
+      missing.push(page)
+    } else if (info.dirty && (!Number.isFinite(lastReviewMs) || info.mtimeMs > lastReviewMs)) {
+      /* 旧页面没有 reviewedAt：只有改动晚于最近一次审计才要求重审 */
+      missing.push(page)
+    }
+  }
 
   const problems = []
   if (dirty.length > 0) {

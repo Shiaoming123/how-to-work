@@ -212,6 +212,10 @@ export function checkSkillLock(root, config) {
     )
   }
 
+  if (Array.isArray(pin.conflicts) && pin.conflicts.length) {
+    warnings.push(`未解决的同步冲突：${pin.conflicts.join('、')} → 合并 .upstream 后用 --resolve 登记`)
+  }
+
   for (const rel of CORE_ASSETS) {
     const dest = path.join(root, assetDest(rel))
     if (!fs.existsSync(dest)) {

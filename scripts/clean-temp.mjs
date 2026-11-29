@@ -20,6 +20,8 @@ import { getTempPrefixes } from './harness.mjs'
 const DRY = process.argv.includes('--dry')
 const ALL = process.argv.includes('--all')
 const RECENT_MS = 60 * 60 * 1000
+/* 浏览器存活时会周期性写 profile（实测约 8.5 分钟一次），mtime 新不代表可以删 */
+const IDLE_MS = 15 * 60 * 1000
 /* 前缀由项目在 .workrules/harness.json 登记（旧项目回退 .dev-state.json 的 tempPrefixes）；
    Playwright 的两种总是清 */
 const ROOT = process.cwd()
@@ -50,8 +52,15 @@ try {
     try {
       const st = fs.statSync(full)
       if (!st.isDirectory()) continue
+      /* 按创建时间判年龄：活着的浏览器会持续刷新 mtime，只看 mtime 会永远跳过孤儿目录 */
+      const born = st.birthtimeMs || st.ctimeMs || st.mtimeMs
       /* 1 小时内的目录可能在用（审计正跑到一半），默认不动 */
-      if (!ALL && Date.now() - st.mtimeMs < RECENT_MS) {
+      if (!ALL && Date.now() - born < RECENT_MS) {
+        skipped++
+        continue
+      }
+      /* 15 分钟内有写入 = 浏览器可能还活着；先确认没有审计在跑，默认不碰 */
+      if (!ALL && Date.now() - st.mtimeMs < IDLE_MS) {
         skipped++
         continue
       }
@@ -63,7 +72,7 @@ try {
 if (!targets.length) {
   console.log(
     skipped
-      ? `没有超过 1 小时的残留（跳过 ${skipped} 个可能在用的；确认没审计在跑后加 --all 强清）。`
+      ? `没有超过 1 小时且 15 分钟无写入的残留（跳过 ${skipped} 个可能在用的；确认没审计在跑后加 --all 强清）。`
       : '临时目录干净，没有要清的。',
   )
   process.exit(0)
@@ -89,4 +98,4 @@ if (DRY) {
 } else {
   console.log(`已清 ${targets.length} 个目录，释放约 ${Math.round(freed / 1024 / 1024)} MB`)
 }
-if (skipped) console.log(`跳过 ${skipped} 个 1 小时内的目录（可能在用；确认没审计在跑后加 --all 强清）`)
+if (skipped) console.log(`跳过 ${skipped} 个 1 小时内或 15 分钟内有写入的目录（可能在用；确认没审计在跑后加 --all 强清）`)

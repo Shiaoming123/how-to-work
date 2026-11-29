@@ -14,6 +14,22 @@ import path from 'node:path'
 
 export const STATE_NAME = '.dev-state.json'
 
+/* 需要跑闸门的源码。server/ 与 scripts/ 也算：代理和闸门坏了同样是事故。
+   这两个正则同时被 mark-dirty 与 stop-gate 使用；只在这里定义，避免两份漂移。 */
+export const SOURCE =
+  /[\\/](src|app|pages|components|styles|server|scripts|hooks|web|client|checks)[\\/]|\.(tsx?|jsx?|mjs|cjs|css|scss|vue|svelte|html)$/i
+/** 依赖/构建清单：改它们会改变构建与闸门的结论，同样要重跑（harness 契约也会因此过期） */
+export const MANIFEST =
+  /(^|[\\/])(package\.json|pyproject\.toml|Cargo\.toml|go\.mod|Dockerfile|compose\.ya?ml|pubspec\.yaml|composer\.json|Gemfile|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|CMakeLists\.txt|platformio\.ini|west\.yml|[^\\/]+\.(sln|csproj|pbxproj))$/i
+/** 这些目录里的改动不算（构建产物 / 第三方 / 临时文件） */
+export const SKIP = /(^|[\\/])(node_modules|dist|\.cache|Temp|library|\.git)([\\/]|$)/i
+
+/** 界面文件：pages/components 下的组件，以及顶层 App（页面壳，改了同样要审） */
+export const isUiFile = (rel) =>
+  !SKIP.test(rel) &&
+  /\.(tsx|jsx|vue|svelte)$/i.test(rel) &&
+  (/(pages|components)[\\/]/i.test(rel) || /(^|[\\/])App\.(tsx|jsx)$/i.test(rel))
+
 /** 从脚本位置向上列出候选根目录（项目内复制安装时最可靠） */
 function scriptDirs() {
   const out = []

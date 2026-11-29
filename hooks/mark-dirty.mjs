@@ -11,16 +11,7 @@
  *   - 没接入本流程的项目（没有 .dev-state.json）：静默通过，绝不创建文件
  */
 import path from 'node:path'
-import { findProjectRoot, readState, writeState, readPayload, emit } from './_shared.mjs'
-
-/** 需要跑闸门的源码。server/ 与 scripts/ 也算：代理和闸门坏了同样是事故。 */
-const SOURCE =
-  /[\\/](src|app|pages|components|styles|server|scripts|hooks|web|client|checks)[\\/]|\.(tsx?|jsx?|mjs|cjs|css|scss|vue|svelte|html)$/i
-/** 依赖/构建清单：改它们会改变构建与闸门的结论，同样要重跑（harness 契约也会因此过期） */
-const MANIFEST =
-  /(^|[\\/])(package\.json|pyproject\.toml|Cargo\.toml|go\.mod|Dockerfile|compose\.ya?ml|pubspec\.yaml|composer\.json|Gemfile|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|CMakeLists\.txt|platformio\.ini|west\.yml|[^\\/]+\.(sln|csproj|pbxproj))$/i
-/** 这些目录里的改动不算（构建产物 / 第三方 / 临时文件） */
-const SKIP = /(^|[\\/])(node_modules|dist|\.cache|Temp|library|\.git)([\\/]|$)/i
+import { findProjectRoot, readState, writeState, readPayload, emit, SOURCE, MANIFEST, SKIP, isUiFile } from './_shared.mjs'
 
 const main = async () => {
   const root = findProjectRoot()
@@ -50,10 +41,13 @@ const main = async () => {
   state.gateGreen = false
 
   /* 改了界面文件 → 之前那条审计记录失效（审的是旧代码）。 */
-  const isUi = /[\\/](pages|components)[\\/]/.test(rel)
+  const isUi = isUiFile(rel)
   const base = path.basename(abs).replace(/\.(tsx?|jsx?|vue|svelte)$/, '')
   if (isUi && Array.isArray(state.reviewedPages)) {
     state.reviewedPages = state.reviewedPages.filter((p) => p !== base)
+    /* 同一页面改过之后，旧审计的时间戳也必须失效：
+       Stop hook 用它判断「审计是否发生在这版代码之后」。 */
+    if (state.reviewedAt && typeof state.reviewedAt === 'object') delete state.reviewedAt[base]
   }
 
   writeState(root, state)

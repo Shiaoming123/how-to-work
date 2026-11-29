@@ -3,7 +3,7 @@
  * skill-sync：共享 skill 的版本锁与可执行资产同步。
  *
  *   node scripts/skill-sync.mjs --status [--roots D:\Project] [--json] [--strict]
- *   node scripts/skill-sync.mjs --update [--project <path>] [--dry] [--force] [--accept a,b]
+ *   node scripts/skill-sync.mjs --update [--project <path>] [--dry] [--force] [--accept a,b] [--resolve a,b]
  *   node scripts/skill-sync.mjs --hash
  *
  * 同步规则（三方判断，不静默覆盖）：
@@ -119,6 +119,7 @@ function inspectProject(project, installed, tree) {
 
   let missing = 0
   const changed = new Set(Object.keys(pin.patches || {}))
+  const conflictSet = new Set(pin.conflicts || [])
   for (const rel of CORE_ASSETS) {
     const dest = path.join(project, assetDest(rel))
     if (!fs.existsSync(dest)) {
@@ -129,7 +130,8 @@ function inspectProject(project, installed, tree) {
     if (base && hashFile(dest) !== base) changed.add(rel)
   }
   for (const rel of changed) row.details.push(`本地改动 ${assetDest(rel)}`)
-  row.hooks = missing ? `missing(${missing})` : changed.size ? `patch(${changed.size})` : 'ok'
+  for (const rel of conflictSet) row.details.push(`未解决冲突 ${assetDest(rel)}`)
+  row.hooks = missing ? `missing(${missing})` : conflictSet.size ? `conflict(${conflictSet.size})` : changed.size ? `patch(${changed.size})` : 'ok'
   return row
 }
 
@@ -173,6 +175,13 @@ if (has('--update')) {
       .map((s) => s.trim())
       .filter(Boolean),
   )
+  /* 人工合并完成后，用 --resolve 把当前本地版本登记为新的补丁基线（不复制上游） */
+  const resolve = new Set(
+    (val('--resolve') || '')
+      .split(/[;,]/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  )
   const results = []
 
   for (const rel of [...CORE_ASSETS, ...OPTIONAL_ASSETS]) {
@@ -192,6 +201,7 @@ if (has('--update')) {
     let action
     if (destHash === srcHash) action = 'ok'
     else if (destHash == null) action = 'copy'
+    else if (resolve.has(rel) || resolve.has(assetDest(rel))) action = 'resolve'
     else if (takeUpstream) action = 'force'
     else if (base && destHash !== base) action = knownPatch && srcHash !== knownPatch ? 'conflict' : 'patch'
     else if (knownPatch) action = srcHash === knownPatch ? 'keep' : 'conflict'
@@ -211,7 +221,15 @@ if (has('--update')) {
 
   const assets = {}
   const patches = {}
+  const conflictRels = []
   for (const r of results) {
+    if (r.action === 'conflict') {
+      /* 冲突没解决前不推进基线，否则下次会被误判成"已知补丁"而不再报警 */
+      conflictRels.push(r.rel)
+      if (oldPin?.assets?.[r.rel]) assets[r.rel] = oldPin.assets[r.rel]
+      if (oldPin?.patches?.[r.rel]) patches[r.rel] = oldPin.patches[r.rel]
+      continue
+    }
     if (!fs.existsSync(r.dest)) continue
     const local = hashFile(r.dest)
     const upstream = hashFile(r.src)
@@ -225,6 +243,7 @@ if (has('--update')) {
       treeHash: tree,
       assets,
       patches,
+      conflicts: conflictRels,
       syncedAt: new Date().toISOString(),
     }
     fs.writeFileSync(path.join(project, HARNESS_REL), `${JSON.stringify(config, null, 2)}\n`, 'utf8')
@@ -236,6 +255,7 @@ if (has('--update')) {
     const dest = assetDest(r.rel)
     if (r.action === 'ok' || r.action === 'keep') continue
     if (r.action === 'patch') console.log(`  patch    ${dest}（保留本地，不覆盖）`)
+    else if (r.action === 'resolve') console.log(`  resolve  ${dest}（本地版本登记为补丁基线）`)
     else if (r.action === 'conflict') console.log(`  conflict ${dest}（上游也变了，见 ${dest}.upstream）`)
     else console.log(`  ${r.action.padEnd(8)} ${dest}`)
   }
@@ -246,10 +266,10 @@ if (has('--update')) {
     if (log) console.log(`\n变更记录（${oldPin.version} → ${installed}）\n${log}`)
   }
 
-  const conflicts = results.filter((r) => r.action === 'conflict')
+  const conflictRows = results.filter((r) => r.action === 'conflict')
   const patchedRows = results.filter((r) => r.action === 'patch')
-  if (conflicts.length) {
-    console.log(`\n${conflicts.length} 个文件上游与本地补丁冲突：合并 .upstream 后再跑一次 --update。`)
+  if (conflictRows.length) {
+    console.log(`\n${conflictRows.length} 个文件上游与本地补丁冲突：合并 .upstream 后再跑一次 --update --resolve <路径>。`)
     process.exit(1)
   }
   if (patchedRows.length) console.log(`\n${patchedRows.length} 个文件保留本地补丁（已记录，不会自动覆盖）。`)
@@ -283,6 +303,7 @@ if (has('--json')) {
 }
 
 if (has('--strict')) {
-  const bad = rows.some((r) => r.pinned === '-' || r.text !== 'ok' || r.hooks !== 'ok')
+  /* 已登记的本地补丁是预期状态；只有未建锁、内容漂移、缺文件或未解决冲突才算失败 */
+  const bad = rows.some((r) => r.pinned === '-' || r.text !== 'ok' || /^(missing|conflict)/.test(r.hooks))
   process.exit(bad ? 1 : 0)
 }
