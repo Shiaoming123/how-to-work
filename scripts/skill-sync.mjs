@@ -173,6 +173,7 @@ if (has('--auto')) {
   const pin = config[PIN_KEY]
   const allowMajor = pin?.allowMajor === true
   const notes = []
+  let skillDirty = false
 
   const git = (gitArgs, timeout = 8000) =>
     spawnSync('git', gitArgs, {
@@ -187,6 +188,7 @@ if (has('--auto')) {
     if (!fs.existsSync(path.join(skillRoot, '.git'))) {
       notes.push('skill 不是 git 检出，跳过自动拉取')
     } else if (git(['status', '--porcelain']).stdout?.trim()) {
+      skillDirty = true
       notes.push('skill 工作区有本地改动，跳过自动拉取')
     } else {
       const fetched = git(['fetch', '--quiet', '--prune', 'origin'])
@@ -233,7 +235,9 @@ if (has('--auto')) {
     }
   }
 
-  if (pin?.conflicts?.length) {
+  if (skillDirty) {
+    /* 工作区有未提交内容时，树哈希反映的不是已发布版本，不能拿去改写项目锁 */
+  } else if (pin?.conflicts?.length) {
     notes.push('存在未解决冲突，跳过自动同步')
   } else if (need) {
     const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--update', '--project', project], {
