@@ -147,6 +147,9 @@ skill 有版本号（`VERSION`，与 SKILL.md 的 `metadata.version` 同步）�
 每次改完：更新 `VERSION` 与 `metadata.version`，并在 `CHANGELOG.md` 写清影响面
 （规则文本 / hooks / harness 契约 / 仅文档）。
 
+树哈希只覆盖可执行代码与规则文本；`VERSION`、`CHANGELOG.md`、`README.md`、`LICENSE.md`
+不进树哈希，改说明材料不用发版。
+
 ### 锁与检查
 
 项目锁记录 `version` / `treeHash` / 每个可执行资产的 hash / `patches`（已知本地补丁）/ `syncedAt`。

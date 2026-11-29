@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 2.0.1 · **许可** MIT · **仓库** 私有（内部使用与迭代）
+**版本** 2.1.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
 
 ## 这是什么
 
@@ -120,7 +120,7 @@ node scripts/skill-sync.mjs --status --strict
 **同步规则（三方判断，不静默覆盖）**：
 
 - 项目文件与上次同步的基线一致 → 可以覆盖
-- 项目文件被本地改过 → 保留，写 `<file>.upstream`，退出码 1
+- 项目文件被本地改过 → 保留，写 `<file>.upstream`；若上游同时变了就是冲突，退出码 1
 - 项目文件不存在 → 复制
 - 可选资产（`inspect-system.mjs`、`clean-temp.mjs`、`temp-guard.mjs`）项目没有就不添加
 
@@ -155,8 +155,8 @@ node scripts/skill-sync.mjs --status --strict
 
 - 格式参照 Keep a Changelog；破坏性变化放 `### Changed`，迁移方法放 `### Migration`
 - 每条记录必须回答两个问题：**影响什么**（规则/代码/契约/仅文档）、**谁要动**（项目清单）
-- 只有 `VERSION` 与 `CHANGELOG.md` 被排除在树哈希之外；其余文档改动会改变树哈希，
-  所以发版时顺带跑一次 `--update`，避免项目侧长期挂警告
+- 只有 `VERSION`、`CHANGELOG.md`、`README.md`、`LICENSE.md` 不参与树哈希；
+  `references/` 与规则正文参与，改了照常发版并同步项目
 
 ## 故障排查
 

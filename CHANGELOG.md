@@ -4,6 +4,19 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.1.0] - 2026-11-29
+
+影响面：scripts（锁的判定范围）+ 仅文档。
+受影响项目：查无此地 mod、NAI3（minor，闸门只提示落后；跑 `--update` 后消除）。
+
+### Changed
+- `scripts/lib/skill-lock.mjs`：树哈希排除 `README.md` 与 `LICENSE.md`，与 `VERSION` / `CHANGELOG.md` 一致——
+  说明材料的改动不再让所有项目误以为可执行资产变了。
+- `README.md`：修正同步规则的退出码表述，补文档与树哈希的关系。
+
+### Migration
+- `node scripts/skill-sync.mjs --update`。
+
 ## [2.0.1] - 2026-11-29
 
 影响面：仅文档（新增 `README.md` 与 `LICENSE.md`）。

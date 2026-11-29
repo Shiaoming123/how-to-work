@@ -18,6 +18,11 @@ export const PIN_KEY = 'skill'
 export const HARNESS_REL = '.workrules/harness.json'
 export const VERSION_FILE = 'VERSION'
 export const CHANGELOG_FILE = 'CHANGELOG.md'
+/**
+ * 不参与树哈希的根级文档：版本由 VERSION 比较负责，
+ * README / License 是说明材料，改动不该让所有项目误以为可执行资产变了。
+ */
+export const TREE_HASH_EXCLUDE = new Set([VERSION_FILE, CHANGELOG_FILE, 'README.md', 'LICENSE.md'])
 
 /** 每个接入项目都应该有的可执行资产（skill 相对路径） */
 export const CORE_ASSETS = [
@@ -154,13 +159,13 @@ export function listFiles(root) {
 }
 
 /**
- * 树哈希：路径 + 内容。排除 VERSION 与 CHANGELOG——
- * 它们的变化由版本比较负责，避免"只改记录"也触发 drift。
+ * 树哈希：路径 + 内容。排除 TREE_HASH_EXCLUDE 里的根级文档——
+ * 它们的变化由版本比较负责，避免"只改说明"也触发 drift。
  */
 export function computeTreeHash(root) {
   const outer = crypto.createHash('sha256')
   for (const rel of listFiles(root)) {
-    if (rel === VERSION_FILE || rel === CHANGELOG_FILE) continue
+    if (TREE_HASH_EXCLUDE.has(rel)) continue
     outer.update(rel)
     outer.update('\0')
     outer.update(hashFile(path.join(root, rel)))
