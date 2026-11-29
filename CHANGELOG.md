@@ -4,6 +4,15 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.4.0] - 2026-11-29
+
+影响面：规则文本（临时文件位置）。
+受影响项目：NAI3、查无此地 mod（minor，闸门只提示落后；跑 `--update` 后消除）。
+
+### Changed
+- `SKILL.md` 与 `references/self-maintenance.md`：临时产物默认放项目内 `Temp/` / `local/tmp/`，
+  不写系统盘 temp 或用户目录；宿主强制写系统 temp 的（浏览器 profile、任务输出）按注册前缀清理。
+
 ## [2.3.3] - 2026-11-29
 
 影响面：scripts（`--auto` 不降级项目锁）。
