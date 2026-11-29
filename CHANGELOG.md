@@ -4,6 +4,15 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.0.1] - 2026-11-29
+
+影响面：仅文档（新增 `README.md` 与 `LICENSE.md`）。
+受影响项目：查无此地 mod、NAI3（树哈希变化，跑一次 `node scripts/skill-sync.mjs --update` 即可，无文件覆盖）。
+
+### Added
+- `README.md`：仓库入口、接入步骤、日常维护、版本与发布流程、故障排查。
+- `LICENSE.md`：MIT，与 SKILL.md 的 `license: MIT` 一致。
+
 ## [2.0.0] - 2026-11-29
 
 影响面：hooks / scripts / gate 契约。回流 NAI3 会话验证过的通用改进。
