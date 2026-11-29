@@ -4,6 +4,15 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.3.1] - 2026-11-29
+
+影响面：scripts（仅 `--auto` 的结果摘要）。
+受影响项目：NAI3、查无此地 mod（patch，跑 `--update` 即可）。
+
+### Fixed
+- `skill-sync --auto` 把 CHANGELOG 里提到“冲突”的文字误判为同步冲突；改为只匹配
+  更新输出里的 `  conflict <文件>` 行。
+
 ## [2.3.0] - 2026-11-29
 
 影响面：hooks / scripts + harness 契约（新增可选能力；`autoUpdate` 默认关闭）。

@@ -243,7 +243,7 @@ if (has('--auto')) {
       windowsHide: true,
     })
     const out = `${child.stdout || ''}\n${child.stderr || ''}`
-    const conflict = out.split('\n').find((line) => /conflict|冲突/.test(line))
+    const conflict = out.split('\n').find((line) => /^\s{2}conflict\s/i.test(line))
     if (conflict) notes.push(conflict.trim())
     else if (child.status === 0) notes.push(`已同步到 ${nowVersion || '新版本'}`)
     else notes.push('自动同步未完成')
