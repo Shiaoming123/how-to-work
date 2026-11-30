@@ -4,6 +4,16 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.0.4] - 2026-11-30
+
+影响面：hooks（`record-review.mjs` 的页面名解析）。harness 契约不变，但 hooks 资产哈希变了，需 `--update`。
+受影响项目：所有用 SubagentStop 登记审计的项目（`audits/` 下出现名字里带 `_n_` 的日志即可对上）。
+
+### Fixed
+- 子 agent 转录是 JSON 行，`AUDIT: <页面>` 后面的换行是转义字面量 `\n`；正则原来一路吃到空白为止，
+  把后半句拼进文件名（实测生成 `Presets_n_nNeed.log`）。闸门按 `audits/Presets.log` 查找，读不到这条记录，
+  Stop hook 会在审计明明做完的情况下持续拦截。现在页面名在第一个反斜杠处截断，并只接受文件名安全的短串。
+
 ## [3.0.3] - 2026-11-30
 
 影响面：scripts（`harness.mjs` 的项目根解析）。hooks / harness 契约不变。

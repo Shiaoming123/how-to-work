@@ -62,8 +62,21 @@ const main = async () => {
     pages = [...text.matchAll(MARK)].map((m) => m[1])
   }
 
+  /* 转录尾部是 JSON 行：标记后面的换行在里面是转义后的字面量 `\n`，
+     不截断就会把后半句拼进文件名（实测写出 `Presets_n_nNeed.log`，
+     而闸门按 `Presets.log` 查找 —— 审计等于没登记，Stop hook 一直拦）。 */
+  const cleanPage = (p) =>
+    String(p)
+      .split('\\')[0]
+      .replace(/["'`]/g, '')
+      .trim()
+
   /* 过滤占位符：prompt 模板里的 `AUDIT: <页面名>` 不是结论 */
-  pages = pages.filter((p) => p && !/^[<（(]/.test(p) && !/^(page|页面名|xxx)$/i.test(p))
+  pages = pages
+    .map(cleanPage)
+    .filter((p) => p && !/^[<（(]/.test(p) && !/^(page|页面名|xxx)$/i.test(p))
+    /* 页面名只能是文件名安全的短串，防止转义残留写出取不到的审计文件 */
+    .filter((p) => /^[\w.\-一-龥]{1,60}$/.test(p))
   for (const page of new Set(pages)) {
     appendAudit(root, page)
     appendEvent(root, { t: 'audit', page })
