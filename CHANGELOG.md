@@ -4,6 +4,17 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.0.3] - 2026-11-30
+
+影响面：scripts（`harness.mjs` 的项目根解析）。hooks / harness 契约不变。
+受影响项目：以父目录为会话根、靠转发 shim 调 hook 的项目（macOS 桌面版实测踩中）。
+
+### Fixed
+- `ROOT` 无条件采信 `CLAUDE_PROJECT_DIR`。桌面版会话根常是项目的父目录，
+  `--check` 会在父目录找 `.workrules/harness.json`，报「不存在 → 先跑 --init」，
+  Stop hook 因此误拦收工。现在只有在 env 指向的目录确实带契约时才采信，
+  否则回退到脚本所在的上一级（项目根）。
+
 ## [3.0.2] - 2026-11-30
 
 影响面：scripts（`skill-sync` 的默认扫描范围）。仅元数据无变化，hooks / harness 契约不变。

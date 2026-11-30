@@ -28,7 +28,15 @@ import { checkSkillLock } from './lib/skill-lock.mjs'
 
 export const SCHEMA = 'how-to-work/harness@1'
 export const CONFIG_REL = '.workrules/harness.json'
-const ROOT = process.env.CLAUDE_PROJECT_DIR || path.resolve(import.meta.dirname, '..')
+const ROOT = (() => {
+  /* CLAUDE_PROJECT_DIR 是「会话根」，不一定等于「项目根」：桌面版会话常常以项目
+     的父目录启动，靠一份转发 shim 调子目录里的 hook。此时 env 指向父目录，
+     直接拿它当项目根会把 `harness.json 不存在` 误报成红（父目录转发场景实测）。
+     只有 env 指向的目录确实带着契约时才采信，否则以脚本所在的上一级为准。 */
+  const env = process.env.CLAUDE_PROJECT_DIR
+  if (env && fs.existsSync(path.join(env, CONFIG_REL))) return env
+  return path.resolve(import.meta.dirname, '..')
+})()
 
 /** 锁文件天天变，不该用它判断"栈变了"（命令不会因为依赖升级而失效） */
 const IGNORE_STALE =
