@@ -66,6 +66,12 @@ function fail(msg) {
 
 function findProjects(root, depth = 0, out = []) {
   if (depth > 4) return out
+  /* 先看 root 自己：默认 roots 是 cwd，而在项目里直接运行是最常见的用法。
+     只扫子目录会让 `cd app && node scripts/skill-sync.mjs` 永远报「没有找到接入项目」。 */
+  if (fs.existsSync(path.join(root, HARNESS_REL))) {
+    out.push(root)
+    return out
+  }
   let entries = []
   try {
     entries = fs.readdirSync(root, { withFileTypes: true })

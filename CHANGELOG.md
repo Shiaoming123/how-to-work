@@ -4,6 +4,17 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.0.2] - 2026-11-30
+
+影响面：scripts（`skill-sync` 的默认扫描范围）。仅元数据无变化，hooks / harness 契约不变。
+受影响项目：全部接入项目（跑 `node scripts/skill-sync.mjs --update` 后生效）。
+
+### Fixed
+- `findProjects()` 只遍历传入 root 的**子目录**，从不检查 root 自身。默认 roots 是 `process.cwd()`，
+  所以在项目里直接运行 `node scripts/skill-sync.mjs` 永远显示「没有找到接入项目」，
+  只能退回到父目录加 `--roots`。现在先检查 root 自身是否带 `.workrules/harness.json`。
+- SKILL.md 的 `metadata.version` 长期停在 3.0.0，与 `VERSION` / 本文件不一致；已对齐。
+
 ## [3.0.1] - 2026-11-30
 
 影响面：scripts（`temp-guard` 清扫遗留浏览器时，`pgrep` 模式被当成选项）。
