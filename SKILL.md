@@ -3,7 +3,7 @@ name: how-to-work
 description: 审计闸门驱动的产品开发规范（HowToWork）。开发或改动产品的任何一层（交互、UI、组件、布局、动效、数据存储、接口封装）、给项目搭质量闸门与可复用规范、或让规范随项目演进时使用。触发场景：新项目启动、新功能、加控件/页面/交互、修溢出错位、改响应式、被反馈"不专业/不像成品"、同类问题反复出现、换技术栈（Web→App/桌面/CLI）、把某个项目的经验沉淀成流程。
 license: MIT
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # 审计闸门驱动的产品开发
@@ -144,6 +144,18 @@ metadata:
    没有则退回扫契约的 `tempPrefixes`（旧项目回退 `.dev-state.json`）。两种都只把**超过 1 小时**的临时目录算问题，正在跑的审计不算。
 5. **栈适配不靠记忆**：`.workrules/harness.json` 由 `harness.mjs --check` 校验，
    闸门第一步与 Stop hook 都调用它；契约缺失、过期或有 todo 视同未接入。
+
+### 只读任务与多会话（2.5.0）
+
+- 每个会话在 `.dev-state.d/<session_id>.json` 记录开工基线、per-session dirty 与审计；
+  Stop hook 只用**本会话的写入**判断，工作区里原有的 dirty 不再算到这个会话头上。
+- **只读会话不触发闸门/审计**：本会话没有写入、且基线之后没有新改动时直接放行。
+  查询、调研、只跑审计不写源码的任务都属于这一类。
+- **同一仓库同一时间只跑一个闸门**：`scripts/lib/gate-lock.mjs` 提供仓库级锁；
+  gate 持锁后通过 `NAI_GATE_LOCK_HELD=1` 让子进程跳过二次抢锁。手动起的浏览器审计会被锁挡住。
+- 多会话同时**写**同一个仓库仍不推荐：各用独立 worktree，或约定同一时间只有一个写会话。
+  共享 `.dev-state.json` 的 `gateGreen` / `reviewedPages` 仍是全项目状态，不按会话隔离。
+- `.dev-state.d/` 必须加进项目 `.gitignore`（会话状态是本地运行时数据）。
 
 ## 完成判据（六条全满足）
 

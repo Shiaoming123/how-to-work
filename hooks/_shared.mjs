@@ -9,10 +9,13 @@
  * 原则：找不到 .dev-state.json 就什么都不做（不创建、不阻断）。
  * 这样 hook 可以安全地装成全局的，不会污染没接入这套流程的项目。
  */
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
 export const STATE_NAME = '.dev-state.json'
+/* 会话级状态目录：每个会话一个文件，避免并发会话互相覆盖 dirty / reviewed。 */
+export const SESSION_DIR = '.dev-state.d'
 
 /* 需要跑闸门的源码。server/ 与 scripts/ 也算：代理和闸门坏了同样是事故。
    这两个正则同时被 mark-dirty 与 stop-gate 使用；只在这里定义，避免两份漂移。 */
@@ -72,6 +75,98 @@ export function writeState(root, state) {
   } catch {
     /* 状态写不了不能把工作流卡死 */
   }
+}
+
+/* ------------------------------------------------ 会话级状态（只读任务快路径） */
+
+/** Claude Code / Codex 的 hook payload 可能带 session_id；取不到返回空串。 */
+export function sessionId(payload) {
+  const raw = payload?.session_id || payload?.sessionId || ''
+  return String(raw).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)
+}
+
+export function sessionStatePath(root, id) {
+  return path.join(root, SESSION_DIR, `${id || 'unknown'}.json`)
+}
+
+export function readSessionState(root, id) {
+  if (!id) return null
+  try {
+    return JSON.parse(fs.readFileSync(sessionStatePath(root, id), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+/** 原子写：tmp + rename，两个 hook 同时写也不会读到半截 JSON。 */
+export function writeSessionState(root, id, data) {
+  if (!id) return
+  const dest = sessionStatePath(root, id)
+  const tmp = `${dest}.${process.pid}.tmp`
+  try {
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8')
+    fs.renameSync(tmp, dest)
+  } catch {
+    try {
+      fs.unlinkSync(tmp)
+    } catch {}
+  }
+}
+
+export function updateSessionState(root, id, patch) {
+  const prev = readSessionState(root, id) || {
+    id,
+    startedAt: new Date().toISOString(),
+    baseline: {},
+    dirty: [],
+    reviewed: [],
+  }
+  const next = { ...prev, ...patch, id }
+  writeSessionState(root, id, next)
+  return next
+}
+
+/** 源码/清单改动才算闸门范围内的变化（与 mark-dirty 同一口径）。 */
+export function isSourceChange(rel) {
+  return (SOURCE.test(rel) || MANIFEST.test(rel)) && !SKIP.test(rel)
+}
+
+/** git 工作区里改过的文件；Bash 改源码时 PostToolUse 不会触发，靠它兜底。 */
+export function gitChangedFiles(root) {
+  try {
+    const out = execFileSync(
+      'git',
+      ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 5000,
+        maxBuffer: 8 * 1024 * 1024,
+        windowsHide: true,
+      },
+    )
+    return out
+      .split('\0')
+      .filter(Boolean)
+      .map((s) => s.slice(3))
+  } catch {
+    return []
+  }
+}
+
+/** 会话开始时的源码文件 mtime 快照：只读会话靠它把「本来就在的改动」排除掉。 */
+export function buildBaseline(root) {
+  const out = {}
+  for (const f of gitChangedFiles(root)) {
+    if (!isSourceChange(f)) continue
+    try {
+      out[f] = fs.statSync(path.join(root, f)).mtimeMs
+    } catch {
+      /* 已删除的文件不进基线 */
+    }
+  }
+  return out
 }
 
 export async function readPayload() {

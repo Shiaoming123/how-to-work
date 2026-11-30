@@ -11,9 +11,32 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { findProjectRoot } from './_shared.mjs'
+import {
+  findProjectRoot,
+  readState,
+  readPayload,
+  sessionId,
+  readSessionState,
+  writeSessionState,
+  buildBaseline,
+} from './_shared.mjs'
 
 const root = findProjectRoot()
+
+/* 会话基线：记下开工时工作区里已经存在的源码改动与 mtime。
+   Stop hook 用它把「别的会话/开工前就有的 dirty」排除掉，只读会话才能直接放行。 */
+const state = readState(root)
+const payload = await readPayload()
+const sid = sessionId(payload)
+if (state && sid && !readSessionState(root, sid)) {
+  writeSessionState(root, sid, {
+    id: sid,
+    startedAt: new Date().toISOString(),
+    baseline: buildBaseline(root),
+    dirty: [],
+    reviewed: [],
+  })
+}
 
 let mod
 try {

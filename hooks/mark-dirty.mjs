@@ -11,7 +11,20 @@
  *   - 没接入本流程的项目（没有 .dev-state.json）：静默通过，绝不创建文件
  */
 import path from 'node:path'
-import { findProjectRoot, readState, writeState, readPayload, emit, SOURCE, MANIFEST, SKIP, isUiFile } from './_shared.mjs'
+import {
+  findProjectRoot,
+  readState,
+  writeState,
+  readPayload,
+  emit,
+  SOURCE,
+  MANIFEST,
+  SKIP,
+  isUiFile,
+  sessionId,
+  readSessionState,
+  updateSessionState,
+} from './_shared.mjs'
 
 const main = async () => {
   const root = findProjectRoot()
@@ -30,6 +43,9 @@ const main = async () => {
   if (SKIP.test(abs) || !(SOURCE.test(abs) || MANIFEST.test(abs))) return
 
   const rel = path.relative(root, abs).replace(/\\/g, '/')
+  /* 编辑项目外的文件（例如共享 skill 仓库）不属于本项目的 dirty：
+     path.relative 会得到 ../ 或盘符路径，必须直接忽略。 */
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return
   state.dirty = Array.isArray(state.dirty) ? state.dirty : []
   if (!state.dirty.includes(rel)) state.dirty.push(rel)
 
@@ -51,6 +67,19 @@ const main = async () => {
   }
 
   writeState(root, state)
+
+  /* 会话级 dirty：Stop hook 用它区分「本会话写过」与「工作区本来就有」。 */
+  const sid = sessionId(payload)
+  if (sid) {
+    const prev = readSessionState(root, sid) || {
+      id: sid,
+      startedAt: new Date().toISOString(),
+      baseline: {},
+      dirty: [],
+      reviewed: [],
+    }
+    updateSessionState(root, sid, { dirty: [...new Set([...(prev.dirty || []), rel])] })
+  }
 
   /* 这句会进模型的上下文，用最短的话提醒一次。
      Stop hook 只能事后拦；等收工才想起来等于这一轮没审，

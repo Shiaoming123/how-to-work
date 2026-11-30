@@ -21,11 +21,25 @@
  *
  * 允许通过：没有 .dev-state.json（项目没接入）、或五条都满足。
  */
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { findProjectRoot, readState, writeState, readPayload, emit, SOURCE, MANIFEST, SKIP, isUiFile } from './_shared.mjs'
+import {
+  findProjectRoot,
+  readState,
+  writeState,
+  readPayload,
+  emit,
+  SOURCE,
+  MANIFEST,
+  SKIP,
+  isUiFile,
+  sessionId,
+  readSessionState,
+  gitChangedFiles,
+  isSourceChange,
+} from './_shared.mjs'
 
 const MAX_BLOCKS = 3
 const TEMP_MAX_AGE_MS = 60 * 60 * 1000
@@ -124,37 +138,7 @@ function harnessProblems(root) {
 
 const pageOf = (file) => path.basename(file).replace(/\.(tsx|jsx|vue|svelte)$/i, '')
 
-/**
- * 第 3 条兜底 A：git 工作区里改过的文件。
- * PostToolUse 只挂 Edit/Write；用 Bash 改源码时 hook 不会触发，但 git 仍看得到。
- *
- * 盲区：Bash 改完源码直接 commit，工作区会变干净，这里也看不到。
- * 约定：任何 Bash 改动必须在 commit 前跑 `node scripts/gate.mjs`（见 .workrules/rules.md 第 9 条）。
- */
-function gitChangedFiles(root) {
-  try {
-    /* -z + core.quotePath=false：中文/空格路径原样返回，不经过 git 的引号转义；
-       --no-renames 把重命名拆成 D + ??，避免一行两个路径的解析歧义。 */
-    const out = execFileSync(
-      'git',
-      ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'],
-      {
-        cwd: root,
-        encoding: 'utf8',
-        timeout: 5000,
-        /* 大仓库/大量未跟踪文件时默认 1MB 会 ENOBUFS，catch 后返回 [] = 静默关掉兜底 */
-        maxBuffer: 8 * 1024 * 1024,
-        windowsHide: true,
-      },
-    )
-    return out
-      .split('\0')
-      .filter(Boolean)
-      .map((s) => s.slice(3))
-  } catch {
-    return []
-  }
-}
+/** 第 3 条兜底 A：git 工作区里改过的文件（实现移到 _shared，供 SessionStart 共用）。 */
 
 /** 第 3 条兜底 B：列出各源码目录下的 UI 文件，供「文件 mtime vs 每页审计时间」比对 */
 function uiFiles(root) {
@@ -198,7 +182,39 @@ const main = async () => {
   if (!state) return
 
   const payload = await readPayload()
-  const gitChanged = gitChangedFiles(root)
+
+  /* 只读快路径：本会话没写过任何源码，工作区里的改动全是开工前/别的会话留下的。
+     这种会话不需要跑闸门，也不该被 dirty / gateGreen / 审计记录拦。
+     会话状态由 SessionStart 建立、mark-dirty 记录；取不到 session_id 时退回旧行为。 */
+  const sid = sessionId(payload)
+  const session = sid ? readSessionState(root, sid) : null
+  const allChanged = gitChangedFiles(root)
+  if (session) {
+    const sessionDirty = (Array.isArray(session.dirty) ? session.dirty : []).filter(isSourceChange)
+    const startMs = Date.parse(session.startedAt || '')
+    const newChanges = allChanged.filter((f) => {
+      if (!isSourceChange(f)) return false
+      const base = session.baseline?.[f]
+      try {
+        const mtime = fs.statSync(path.join(root, f)).mtimeMs
+        if (!Number.isFinite(startMs)) return base == null
+        /* 基线里已有且 mtime 没变 → 不是本会话改的；clean 文件在本会话后被改 → 算。 */
+        return base == null ? mtime > startMs - 2000 : mtime > base + 1000
+      } catch {
+        /* 删除：基线里有说明开工前就没了；没有则视为本会话后的删除。 */
+        return base == null
+      }
+    })
+    if (!sessionDirty.length && !newChanges.length) {
+      emit({
+        decision: 'approve',
+        reason: '本会话没有写入任何源码（只读任务），跳过 dirty / 闸门 / 审计检查。',
+      })
+      return
+    }
+  }
+
+  const gitChanged = allChanged
   /* 只认全量闸门：--fast / --page / --theme 只推进 lastGate；
      --quick 仍跑全部判定步骤（只是不截全量截图），算全量，所以它也会写 lastFullGate。 */
   const lastFullGateMs = Date.parse(state.lastFullGate || state.lastGate || '')

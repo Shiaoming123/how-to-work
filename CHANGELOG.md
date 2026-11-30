@@ -4,6 +4,25 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [2.5.0] - 2026-11-30
+
+影响面：hooks + scripts（新增会话级状态、只读快路径、仓库级闸门锁；mark-dirty 忽略项目外路径）。
+受影响项目：NAI3、查无此地 mod（minor；跑 `--update` 后生效，并把 `.dev-state.d/` 加进项目 `.gitignore`）。
+
+### Added
+- `hooks/_shared.mjs`：会话状态（`sessionId` / `readSessionState` / `writeSessionState` /
+  `buildBaseline`）与共享的 `gitChangedFiles`。
+- `hooks/session-check.mjs`：SessionStart 记录本会话基线——开工时工作区里已有源码改动的 mtime 快照。
+- `hooks/mark-dirty.mjs`：per-session dirty；项目外路径（例如直接编辑共享 skill 仓库）不再记进项目 dirty。
+- `hooks/stop-gate.mjs`：**只读快路径**——本会话没有写入、且基线之后没有新改动时直接放行，
+  不再因为「工作区里本来就有别的会话的未提交改动」拦人；写入会话仍走原五条检查。
+- `scripts/lib/gate-lock.mjs`：仓库级闸门锁。gate 持锁后设置 `NAI_GATE_LOCK_HELD=1`，
+  子进程跳过二次抢锁；手动起的 `layout-audit` 会等待或明确退出，避免两个会话抢 CDP/预览服务。
+
+### Changed
+- `CORE_ASSETS` 纳入 `scripts/lib/gate-lock.mjs`；`SKILL.md` 新增「只读任务与多会话」一节。
+- 多会话写同一仓库仍不推荐：写操作各用独立 worktree，或约定同一时间只有一个写会话。
+
 ## [2.4.0] - 2026-11-29
 
 影响面：规则文本（临时文件位置）。

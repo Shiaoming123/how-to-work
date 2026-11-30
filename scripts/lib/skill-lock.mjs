@@ -35,6 +35,7 @@ export const CORE_ASSETS = [
   'scripts/skill-sync.mjs',
   'scripts/lib/skill-lock.mjs',
   'scripts/lib/stack-probes.mjs',
+  'scripts/lib/gate-lock.mjs',
 ]
 
 /** 项目有才同步的可选资产：不主动往项目里加新工具 */
