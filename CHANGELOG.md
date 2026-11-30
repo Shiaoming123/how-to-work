@@ -4,6 +4,16 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.0.1] - 2026-11-30
+
+影响面：scripts（`temp-guard` 清扫遗留浏览器时，`pgrep` 模式被当成选项）。
+受影响项目：NAI3、查无此地 mod（patch；跑 `node scripts/skill-sync.mjs --update` 后生效）。
+
+### Fixed
+- `sweepStaleBrowsers()` 用 `pgrep -f` 查找遗留浏览器时，模式以 `--user-data-dir` 开头会被
+  pgrep 解析成命令行选项，stdout 恒空——macOS/Linux 上遗留的审计浏览器从未被自动清掉。
+  现在用 `pgrep -f -- <pattern>` 分隔。
+
 ## [3.0.0] - 2026-11-30
 
 影响面：hooks + scripts + 规则文本（major：收工判定从「全局布尔 + 时间戳」改为「按会话 + 内容哈希」，闸门按改动范围跑）。

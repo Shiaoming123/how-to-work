@@ -165,7 +165,8 @@ export const sweepStaleBrowsers = (match) => {
         n++
       }
     } else {
-      const out = spawnSync('pgrep', ['-f', profileRe], { encoding: 'utf8', timeout: 10000 }).stdout || ''
+      /* pattern 以 --user-data-dir 开头：不加 -- 时 pgrep 会把它当选项，永远扫不到。 */
+      const out = spawnSync('pgrep', ['-f', '--', profileRe], { encoding: 'utf8', timeout: 10000 }).stdout || ''
       for (const pid of out.split('\n').map((s) => s.trim()).filter(Boolean)) {
         killTree(Number(pid))
         n++
