@@ -18,8 +18,8 @@
 ## 体积预算（防止无限膨胀）
 
 ```
-SKILL.md        ≤ 250 行
-references      ≤ 15 份、合计 ≤ 1800 行
+SKILL.md        ≤ 150 行（每个任务都会加载，只放通用规则）
+references      ≤ 15 份、合计 ≤ 1900 行（按需加载；界面细则从 references/ui.md 进）
 新增一份 reference 前，先问能不能并进现有文件；不能并才新建
 总数超预算时先合并/删除，再新增
 ```
@@ -118,6 +118,28 @@ node scripts/harness.mjs --check   绿了才开工
 - 个人审美偏好（除非用户反复提 ≥2 次）
 - 一次性的业务规则
 
+### 改规则之前先看数据
+
+印象会骗人：记得住的是最近一次事故，记不住的是每天都在多花的十分钟。回流、调阈值、退役规则之前先跑：
+
+```
+node scripts/retro.mjs --days=30
+```
+
+| 看到什么 | 说明什么 | 动作 |
+|---|---|---|
+| 拦截原因集中在某一类 | 那条流程最费事 | 先查是规则太严、提示不清，还是执行模型确实总犯这个错 |
+| 某一步最慢或最常红 | 闸门的瓶颈 | 先提速或修它，再谈加规则 |
+| 同一页审计多轮、会话"带病放行" | 流程没收敛 | 逐个看：实现问题就补规则，审计在凑问题就改审计提示词 |
+| 某条规则从没红过 | 退役候选 | 确认被别的规则覆盖后退役 |
+
+"≥2 个项目复现"在项目很少时没有区分度。项目不足 3 个时，可以用**同一项目里复盘数据显示 ≥3 次独立发生**代替。
+
+### 回流之后跑评测场景
+
+RED-GREEN 只证明新条款打中了目标，不证明别的行为没退化。改完 skill，按 `evals/README.md`
+用**实际执行的那个模型**把固定场景前后各跑一遍；有场景从过变不过，这次改动不回流。
+
 ### 回流流程（照 `writing-skills` 的 RED-GREEN）
 
 ```
@@ -136,19 +158,7 @@ skill 有版本号（`VERSION`，与 SKILL.md 的 `metadata.version` 同步）�
 `.workrules/harness.json` 的 `skill` 段锁住它。目的只有一个：**改了主 skill，
 其他项目不能不知情**。
 
-### 版本语义
-
-| 变更 | 版本 | 项目侧影响 |
-|---|---|---|
-| hooks/scripts 行为、harness 契约 | major | 闸门红，必须 `skill-sync --update` |
-| 新增/修改通用规则（文本） | minor | 下次读取生效；闸门提示落后 |
-| 错字、死链、措辞 | patch | 无需动作 |
-
-每次改完：更新 `VERSION` 与 `metadata.version`，并在 `CHANGELOG.md` 写清影响面
-（规则文本 / hooks / harness 契约 / 仅文档）。
-
-树哈希只覆盖可执行代码与规则文本；`VERSION`、`CHANGELOG.md`、`README.md`、`LICENSE.md`
-不进树哈希，改说明材料不用发版。
+版本语义（major / minor / patch 各自对项目的影响）、发布清单与 CHANGELOG 约定见仓库 `README.md` 的「版本与发布」。
 
 ### 锁与检查
 
@@ -161,25 +171,9 @@ skill 有版本号（`VERSION`，与 SKILL.md 的 `metadata.version` 同步）�
 
 ### 同步与本地补丁
 
-项目还没有 `scripts/skill-sync.mjs` 时（首次接入），用 skill 内的副本引导一次：
-`node "<skill 目录>/scripts/skill-sync.mjs" --update --project <项目根>`。
-之后用项目内的副本即可。
-
-在项目里跑 `node scripts/skill-sync.mjs --update`：
-
-```
-项目文件 == 上次同步的 base   → 覆盖
-项目文件 != base（本地改过）   → 保留，写 <file>.upstream，退出码 1
-项目文件不存在               → 复制
-```
-
-本地改动不静默覆盖。合并 `.upstream` 后再跑一次 `--update`。
-首次接入时没有 base，旧副本会被当成"本地改动"；确认上游更完整的文件用
-`--accept <技能相对路径>` 覆盖（自动留 `.bak-*`）。
-人工合并完成后，用 `--resolve <技能相对路径>` 把当前本地版本登记为新的补丁基线（不复制上游）。
-项目 `.gitignore` 加 `*.upstream` 与 `*.bak-*`，同步产物不进版本库。
-可选资产（`inspect-system.mjs` / `clean-temp.mjs` / `temp-guard.mjs`）项目没有就不添加。
-哈希按 LF 归一化，CRLF checkout 不会误报。
+`node scripts/skill-sync.mjs --update` 做三方判断：项目文件与上次同步的基线一致就覆盖；
+本地改过就保留并写 `<file>.upstream`（退出码 1）；不存在就复制。**本地改动不静默覆盖。**
+首次接入、冲突合并（`--accept` / `--resolve`）的完整用法见 `README.md` 的「日常维护」。
 
 ### 分叉的边界
 
@@ -215,7 +209,7 @@ skill 有版本号（`VERSION`，与 SKILL.md 的 `metadata.version` 同步）�
 | 项目一有问题就改 SKILL.md | 三个月后它变成八百行的许愿池 |
 | 项目规则不写理由 | 下个人（或三个月后的你）不知道为什么，会推翻它 |
 | 推翻通用条款但不记 overrides | 规范和现实脱节却没人知道 |
-| 只加规则不删规则 | 规则越多越没人读，最后全体失效 |
+| 只加规则不删规则 | 规则越多越没人读、闸门越跑越慢，最后全体失效；退役条件见 `gate.md` 的耗时预算 |
 | 改 skill 不跑 RED 验证 | 猜出来的条款打不中真实失败点 |
 
 ## 一个真实的演化例子

@@ -1,9 +1,9 @@
 {
-  "$comment": "复制到项目的 .claude/settings.json。四个 hook 分别负责：开工校验 skill 锁、记脏、拦住收工、记录审计结论。命令用 $CLAUDE_PROJECT_DIR 定位，不依赖当前工作目录；Codex 读取同结构的 hooks.json（PascalCase 事件名）。没有 .dev-state.json 的项目会自动静默通过。",
+  "$comment": "复制到项目的 .claude/settings.json。四个 hook 脚本分别负责：开工校验 skill 锁、按会话记写入（Bash 前后各一次，用来归属 sed/格式化这类改动）、拦住收工、记录审计结论。命令用 $CLAUDE_PROJECT_DIR 定位，不依赖当前工作目录；Codex 读取同结构的 hooks.json（PascalCase 事件名）。没接入的项目（既无 .dev-state.json 也无 .workrules/harness.json）会自动静默通过。",
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume",
+        "matcher": "startup|resume|clear|compact",
         "hooks": [
           {
             "type": "command",
@@ -13,9 +13,21 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/mark-dirty.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
         "hooks": [
           {
             "type": "command",

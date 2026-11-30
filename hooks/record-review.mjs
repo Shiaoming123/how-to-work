@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * SubagentStop hook：把独立审计的结论记进 .dev-state.json。
+ * SubagentStop hook：把独立审计登记到 `.dev-state.d/audits/<页面>.log`。
  *
  * 它不判断审计质量（那需要语义理解），只做一件事：
- * 让"这一页审过了"有外部记录，而不是靠 agent 记得。
+ * 让"这一页审过了、什么时候审的"有外部记录，而不是靠 agent 记得。
+ * 记录只追加：并行派出的多个审计同时结束也不会互相覆盖。
  *
  * 约定：审计子 agent 的最后一行写 `AUDIT: <页面名>`。
  *
@@ -13,7 +14,7 @@
  *   - Codex / 其他宿主若给 description / prompt，也一并识别（兼容旧约定 audit:xxx）。
  */
 import fs from 'node:fs'
-import { findProjectRoot, readState, writeState, readPayload } from './_shared.mjs'
+import { findProjectRoot, enabled, readPayload, appendAudit, appendEvent } from './_shared.mjs'
 
 const MARK = /(?:^|[\s\n])AUDIT\s*[:：]\s*([^\s,，。;；、]+)/gi
 
@@ -45,8 +46,7 @@ function fromTranscript(p) {
 
 const main = async () => {
   const root = findProjectRoot()
-  const state = readState(root)
-  if (!state) return
+  if (!enabled(root)) return
 
   const payload = await readPayload()
   let pages = []
@@ -64,19 +64,10 @@ const main = async () => {
 
   /* 过滤占位符：prompt 模板里的 `AUDIT: <页面名>` 不是结论 */
   pages = pages.filter((p) => p && !/^[<（(]/.test(p) && !/^(page|页面名|xxx)$/i.test(p))
-  if (!pages.length) return
-
-  const now = new Date().toISOString()
-  state.reviewedPages = Array.isArray(state.reviewedPages) ? state.reviewedPages : []
-  state.reviewedAt = state.reviewedAt && typeof state.reviewedAt === 'object' ? state.reviewedAt : {}
-  for (const page of pages) {
-    if (!state.reviewedPages.includes(page)) state.reviewedPages.push(page)
-    /* 每页单独记时间：同一次审计可能只覆盖其中一页，不能只靠全局 lastReview */
-    state.reviewedAt[page] = now
+  for (const page of new Set(pages)) {
+    appendAudit(root, page)
+    appendEvent(root, { t: 'audit', page })
   }
-  state.lastReview = now
-  state.stopBlockCount = 0
-  writeState(root, state)
 }
 
 main().catch(() => process.exit(0))

@@ -2,21 +2,23 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 2.4.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
+**版本** 3.0.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
 
 ## 这是什么
 
 `how-to-work` 是一个 Agent Skill。规则文本告诉代理「怎么做」，hooks 与 scripts 负责「做不到就拦」——
 不依赖代理自觉，也不绑定具体技术栈。
 
-接入后，项目会在四个时机获得机械保障：
+接入后，项目会在五个时机获得机械保障：
+状态全部在 `.dev-state.d/`，按会话与内容哈希记：只读任务不触发检查，并行会话互不作废。
 
 | 时机 | 脚本 | 作用 |
 | --- | --- | --- |
 | 开工 | `hooks/session-check.mjs` | 比对项目锁与已安装 skill，版本/树哈希/本地补丁漂移就提醒，不阻断 |
-| 改动 | `hooks/mark-dirty.mjs` | 命中源码记进 `.dev-state.json`；界面文件同时作废旧审计 |
-| 收工 | `hooks/stop-gate.mjs` | 五道拦截：dirty、闸门、页面审计、机器资源、栈契约；最多拦 3 次 |
+| 改动 | `hooks/mark-dirty.mjs` | 记下**本会话**写了哪些源码及写完时的内容哈希（Bash 靠前后快照归属） |
+| 收工 | `hooks/stop-gate.mjs` | 只查本会话的写入：过没过闸门、审计档位、机器资源、栈契约；最多拦 3 次 |
 | 审计 | `hooks/record-review.mjs` | 从子 agent 的 `AUDIT: <页面名>` 记录独立审计结论 |
+| 推送 | `hooks/git/pre-push` | 全量闸门；内容与上次全量绿一致就直接通过 |
 
 规则正文在 [SKILL.md](SKILL.md)；设计背景、失败模式与真实事故在 [references/](references/)。
 本 README 只负责三件事：**怎么接入、怎么维护、怎么发版**。
@@ -25,12 +27,14 @@
 
 ```text
 .
-├── SKILL.md              # 规范正文（触发条件、七条铁律、开发循环、完成判据）
+├── SKILL.md              # 规范正文（通用铁律、开发循环、完成判据；界面细则从 references/ui.md 进）
 ├── VERSION               # 版本号，与 SKILL.md 的 metadata.version 同步
 ├── CHANGELOG.md          # 变更记录：影响面 + 受影响项目
-├── hooks/                # 宿主的四个 hook 与 settings 模板
+├── hooks/                # 宿主的四个 hook、settings 模板、git pre-push
 ├── scripts/              # harness 契约、闸门模板、版本同步、探针与清理
-│   └── lib/              # skill 锁、栈识别、临时目录守卫
+│   └── lib/              # skill 锁、栈识别、临时目录守卫、闸门锁与闸门台账
+├── tests/                # 端到端测试：node --test tests/*.test.mjs
+├── evals/                # 固定评测场景：改 skill 前后各跑一遍，防止行为退化
 └── references/           # 按需加载的细则（plan、recon、审计、动效、自进化……）
 ```
 
@@ -79,13 +83,18 @@ node "<skill>/scripts/skill-sync.mjs" --update --project .
   已存在 settings 时只并入 `hooks` 块，不要整体覆盖。
 - **Codex**：写 `.codex/hooks.json`，事件名与结构同构（PascalCase）。
   Codex 没有 `$CLAUDE_PROJECT_DIR`，命令里用项目内脚本的绝对路径。
-- 创建状态文件：`cp "<skill>/scripts/dev-state.template.json" .dev-state.json`
-- `.gitignore` 追加：`.dev-state.json`、`*.upstream`、`*.bak-*`
+- `.gitignore` 追加：`.dev-state.d/`、`*.upstream`、`*.bak-*`
+  （接入标记是随仓库提交的 `.workrules/harness.json`，worktree 里同样生效；旧的 `.dev-state.json` 可留可删）
+- 装推送前的全量闸门：
+  `f="$(git rev-parse --git-path hooks/pre-push)"; cp .claude/hooks/git/pre-push "$f"; chmod +x "$f"`
 
 ### 4. 定制闸门
 
-`scripts/gate.mjs` 的 `STEPS` 按项目改（类型检查、构建、测试、布局体检等）。
-**第 0 步的 `harness --check` 不要删**——它是「栈适配没忘」的唯一机械保证。
+`scripts/gate.mjs` 的 `STEPS` 按项目改（类型检查、构建、测试、布局体检等），每步标 `needs`：
+`always`（任何改动都跑）/ `code`（有代码改动才跑）/ `ui`（需要浏览器审计才跑）。
+**第一步的 `harness --check` 不要删**——它是「栈适配没忘」的唯一机械保证。
+项目已有自己的闸门脚本时，结束处改用 `scripts/lib/gate-state.mjs` 的 `recordGate` 记账，
+Stop hook 才能按改动范围放行（见 CHANGELOG 3.0.0 的 Migration）。
 
 ### 5. 验证
 
@@ -94,16 +103,16 @@ node scripts/harness.mjs --check
 node scripts/skill-sync.mjs --status --strict
 ```
 
-两项都通过才算接入完成。之后每轮开工先读 `.dev-state.json`，不要凭记忆判断上次改了什么。
+两项都通过才算接入完成。想知道哪些改动还没过闸门：`node scripts/gate.mjs --status`。
 
 ### 接入检查清单
 
 - [ ] skill 已安装，`<skill>/VERSION` 可读
 - [ ] `.workrules/harness.json` 存在、`todo` 为空、`--check` 退出 0
-- [ ] `.claude/settings.json` 四个 hook 都在（或 `.codex/hooks.json` 等价）
-- [ ] `.dev-state.json` 已创建并加入 `.gitignore`
+- [ ] `.claude/settings.json` 五个事件都接了（SessionStart / PreToolUse / PostToolUse / Stop / SubagentStop；或 `.codex/hooks.json` 等价）
+- [ ] `.dev-state.d/` 已加入 `.gitignore`；pre-push 已安装
 - [ ] `skill-sync --status --strict` 退出 0
-- [ ] `gate.mjs` 第 0 步仍是 `harness --check`
+- [ ] `gate.mjs` 第一步仍是 `harness --check`，结束处调用 `recordGate`
 
 ## 日常维护
 
@@ -116,6 +125,8 @@ node scripts/skill-sync.mjs --status --strict
 | 合并同步冲突 | 人工合并 `<file>.upstream` → `--update --resolve <技能相对路径>` |
 | 首次接入、旧副本明显更旧 | `--update --accept <技能相对路径>`（自动留 `.bak-*`） |
 | 校验项目契约 | `node scripts/harness.mjs --check` |
+| 看哪些改动还没过闸门 | `node scripts/gate.mjs --status` |
+| 复盘流程表现（拦截原因、闸门耗时、多轮审计、没红过的规则） | `node scripts/retro.mjs --days=30` |
 
 **同步规则（三方判断，不静默覆盖）**：
 
@@ -175,9 +186,12 @@ node scripts/skill-sync.mjs --status --strict
 | 开工提示「skill 版本落后」 | 项目锁版本低于已安装版本 | `skill-sync --update` |
 | 开工提示「主版本不一致」/ 闸门红 | major 升级未同步 | 先读 CHANGELOG，再 `--update` |
 | 提示「内容已变化但版本号未变」 | 改了 skill 但没 bump 或没同步 | 确认改动后 bump，再 `--update` |
-| 收工一直被拦 | `dirty` 非空 / `gateGreen=false` / 页面缺审计 | 跑 `node scripts/gate.mjs`，补审计记录 |
-| 拦截 3 次后仍放行 | 防死循环上限 | 检查 `.dev-state.json` 的 `stopBlockCount` 与失败原因 |
-| Stop hook 不生效 | `settings.json` 未接线或项目无 `.dev-state.json` | 按「接线 hooks」补齐 |
+| 收工一直被拦 | 本会话写的文件没过闸门 / 界面改动缺审计 | 照拦截提示跑 `node scripts/gate.mjs`，按档位补审计 |
+| 跑了闸门还是被拦 | 项目自己的闸门没经 `recordGate` 记账，或用了不记账的 `--pages` | 改闸门脚本记账；收工用不带 `--pages` 的命令 |
+| 只读任务也被拦 | 宿主没给 `session_id`，所有会话共用 `default` | 看 `.dev-state.d/` 下有没有按会话分的文件；宿主不支持时一次只开一个写会话 |
+| 拦截 3 次后仍放行 | 防死循环上限 | 看 `.dev-state.d/<会话>.json` 的 `stopBlockCount` 与上次的拦截原因 |
+| Stop hook 不生效 | `settings.json` 未接线，或项目没有 `.workrules/harness.json` | 按「接线 hooks」补齐 |
+| Bash 改的文件没被拦 | 没接 `PreToolUse` 的 Bash 快照 | 把 `hooks/settings.json` 里新增的 `PreToolUse` 块并进项目 |
 | 删临时目录报 EBUSY | Chrome 子进程仍持有句柄 | 已内置 `maxRetries`；仍失败时先关进程 |
 | Codex 没有开工提醒 | Codex 侧 `SessionStart` 尚未实测 | 以 `harness --check` 与 `--status` 为准 |
 
@@ -195,13 +209,13 @@ node scripts/skill-sync.mjs --status --strict
 
 ## 边界与已知限制
 
-- **只在 Windows 11 + Git Bash + Node 24 实测**；Linux/macOS 与 Codex 的 `SessionStart`
-  未验证。发现差异先补测试，再改断言。
+- **规则与旧脚本只在 Windows 11 + Git Bash + Node 24 实测**；3.0.0 的 hooks / 闸门台账 / 测试在 macOS + Node 24 跑通，
+  **尚未在 Windows 与真实项目里验证**；Linux 与 Codex 的 `SessionStart` 未验证。发现差异先补测试，再改断言。
 - **不包含业务代码**，也不替项目决定技术栈；栈识别只是草稿，项目契约才是权威。
 - **本地优先**：状态与锁都在项目里，没有网络依赖；云端会话需要把 skill 随仓库 vendored。
 - **仓库目前私有**。公开前需要：清理个人路径与私有项目名、补 `PROVENANCE.md`、
   在 README 标注公开支持范围；`LICENSE.md` 已按 MIT 准备。
-- **没有 CI**：验证靠上面的命令清单，发版前必须在本机跑完。
+- **没有 CI**：验证靠上面的命令清单与 `node --test tests/*.test.mjs`，发版前必须在本机跑完。
 
 ## License
 

@@ -36,6 +36,9 @@ export const CORE_ASSETS = [
   'scripts/lib/skill-lock.mjs',
   'scripts/lib/stack-probes.mjs',
   'scripts/lib/gate-lock.mjs',
+  'scripts/lib/gate-state.mjs',
+  'scripts/retro.mjs',
+  'hooks/git/pre-push',
 ]
 
 /** 项目有才同步的可选资产：不主动往项目里加新工具 */

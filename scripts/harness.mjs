@@ -19,6 +19,7 @@
  * 闸门第一步与 Stop hook 都调用 --check，所以"忘了适配"会直接红。
  * 未知技术栈不阻断开发：--init 把它列成 todo，agent 按规则补 kind 与命令。
  */
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -114,7 +115,7 @@ export function checkHarness(root = ROOT) {
   }
 
   /* hook 是否接线：非确定性环境（有的宿主全局装 hook），只提示不阻断 */
-  if (fs.existsSync(path.join(root, '.dev-state.json'))) {
+  {
     const wired = ['.claude/settings.json', '.claude/settings.local.json', '.codex/hooks.json'].some((f) => {
       try {
         return fs.readFileSync(path.join(root, f), 'utf8').includes('stop-gate')
@@ -123,6 +124,19 @@ export function checkHarness(root = ROOT) {
       }
     })
     if (!wired) warnings.push('没有找到 Stop hook 接线（.claude/settings.json / .codex/hooks.json）——只能靠自查，收工拦截不生效')
+  }
+
+  /* 全量闸门挪到了 git push 前：没装 pre-push 就没人跑全量，只提示不阻断 */
+  try {
+    const hook = path.resolve(
+      root,
+      execFileSync('git', ['rev-parse', '--git-path', 'hooks/pre-push'], { cwd: root, encoding: 'utf8', windowsHide: true }).trim(),
+    )
+    if (!fs.readFileSync(hook, 'utf8').includes('gate.mjs')) throw new Error('not ours')
+  } catch {
+    if (fs.existsSync(path.join(root, '.git'))) {
+      warnings.push('没有装 pre-push 全量闸门 → f="$(git rev-parse --git-path hooks/pre-push)"; cp .claude/hooks/git/pre-push "$f"; chmod +x "$f"')
+    }
   }
 
   /* skill 版本锁：缺锁只提示；major 不一致才阻断（升级必须显式） */

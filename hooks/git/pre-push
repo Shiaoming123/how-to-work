@@ -1,0 +1,9 @@
+#!/bin/sh
+# 推送前的全量闸门。安装：f="$(git rev-parse --git-path hooks/pre-push)"; cp .claude/hooks/git/pre-push "$f"; chmod +x "$f"
+#
+# 平时收工只跑「按改动范围」的闸门；全量（全部步骤 × 全部页面）挪到这里，
+# 每次推送跑一次，而不是每轮对话跑一次。
+# 当前内容与上次全量绿完全一致时直接通过，不重复跑。
+# 临时跳过（不推荐）：git push --no-verify
+[ -f scripts/gate.mjs ] || exit 0
+exec node scripts/gate.mjs --full --if-needed

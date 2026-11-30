@@ -6,14 +6,14 @@
  * **根本没有地方能看到累积**。清理机制只解决"该删的删掉"，
  * 这个脚本解决"现状可知"——两者缺一不可。
  *
- * 检查 7 类（先跑栈自适应探针，再跑通用项）：
+ * 检查 6 类（先跑栈自适应探针，再跑通用项）：
  *   1. 进程   本次开发起过的 node / 浏览器（含孤儿）
  *   2. 端口   谁在监听，是不是我们的（保留端口来自 .workrules/harness.json）
  *   3. 临时目录  数量与体量（前缀来自 harness 契约，旧项目回退 .dev-state.json）
  *   4. 大文件  仓库内 >50MB 的（多为误提交的产物）
  *   5. 磁盘   剩余空间
- *   6. 状态文件 .dev-state.json 与实际是否一致
- *   7. 后台服务  产品该跑的 vs 该停的
+ *   6. 后台服务  产品该跑的 vs 该停的
+ *   （闸门/审计状态不在这里查：它按会话与内容哈希判定，归 Stop hook 管）
  *
  * 栈专属检查（node_modules / target / .gradle / 悬空镜像等）由 lib/stack-probes.mjs
  * 按识别到的栈自动接入 —— 换技术栈不需要改这个文件。
@@ -35,7 +35,7 @@ const STRICT = process.argv.includes('--strict')
 const MB = 1024 * 1024
 const GB = 1024 * MB
 
-const report = { stacks: [], stackFindings: [], processes: [], ports: [], tempDirs: [], bigFiles: [], disk: null, state: null, services: [] }
+const report = { stacks: [], stackFindings: [], processes: [], ports: [], tempDirs: [], bigFiles: [], disk: null, services: [] }
 const problems = []
 
 const run = (cmd, args) => {
@@ -255,18 +255,7 @@ try {
   if (free < 20 * GB) problems.push(`磁盘剩余 ${(free / GB).toFixed(1)} GB（低于 20 GB）`)
 } catch {}
 
-/* ------------------------------------------------------------- 6. 状态文件 */
-try {
-  const st = JSON.parse(fs.readFileSync(path.join(ROOT, '.dev-state.json'), 'utf8'))
-  report.state = {
-    dirty: Array.isArray(st.dirty) ? st.dirty.length : 0,
-    gateGreen: st.gateGreen === true,
-    reviewedPages: Array.isArray(st.reviewedPages) ? st.reviewedPages.length : 0,
-  }
-  if (report.state.dirty) problems.push(`状态文件里还有 ${report.state.dirty} 个未过闸门的改动`)
-} catch {}
-
-/* ------------------------------------------------------------- 7. 后台服务 */
+/* ------------------------------------------------------------- 6. 后台服务 */
 for (const p of report.ports) {
   report.services.push({ port: p.port, note: p.note, keep: Boolean(OUR_PORTS[p.port]?.keep) })
 }
@@ -295,7 +284,6 @@ if (JSON_OUT) {
   for (const f of report.bigFiles.slice(0, 6)) line(`  ${f.path}  ${(f.bytes / MB).toFixed(0)} MB`)
 
   if (report.disk) line(`\n磁盘   剩余 ${report.disk.freeGB} GB`)
-  if (report.state) line(`\n状态   dirty=${report.state.dirty} gateGreen=${report.state.gateGreen} reviewed=${report.state.reviewedPages}`)
 
   line(`\n${problems.length ? `发现 ${problems.length} 个问题：` : '没有发现异常。'}`)
   for (const p of problems) line(`  ✗ ${p}`)

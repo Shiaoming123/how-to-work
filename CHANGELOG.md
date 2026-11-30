@@ -4,6 +4,76 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.0.0] - 2026-11-30
+
+影响面：hooks + scripts + 规则文本（major：收工判定从「全局布尔 + 时间戳」改为「按会话 + 内容哈希」，闸门按改动范围跑）。
+受影响项目：NAI3、查无此地 mod（**必须迁移**，见 Migration；迁移前 Stop hook 退回旧判据，不会卡死）。
+
+要解决的三件事：每次任务都要「审计 → 打回 → 重审」循环；改一行也要跑全量闸门；多会话并行互相作废。
+另补四个流程缺口：没有度量数据、非界面改动没有验证、长任务换会话后丢进度、卡死时只会小改重试。
+
+### Changed
+- **收工只查本会话的写入**。`mark-dirty` 把写入记进 `.dev-state.d/<会话>.writes.jsonl`（只追加），
+  Bash 改的文件靠 `PreToolUse` / `PostToolUse` 前后快照归属。本会话没写过源码 → Stop hook 直接放行，不起任何子进程。
+  文件之后被别的会话改了，就归那个会话管。2.5.0 用「开工后 mtime 变了」判断，会把并行会话的改动算到只读会话头上。
+- **闸门按内容哈希记账**（`scripts/lib/gate-state.mjs` → `.dev-state.d/gate-ledger.json`）。
+  不再有全局 `gateGreen` / `dirty`：改哪块验哪块；改坏再改回、空保存不用重跑；谁跑的闸门都算数。
+- **闸门按改动范围跑，默认不截图**。`gate.mjs` 不带参数时只跑未过闸门的改动需要的步骤：
+  文档/工具文件只跑 harness 检查，单个页面只跑这一页，其余才跑全部页面。静态步骤并行、一次报全。
+  `--pages=` 是迭代用的局部检查（不记账）；`--shots=all` 才截图。
+- **全量闸门挪到 `git push` 前**（`hooks/git/pre-push` → `gate.mjs --full --if-needed`）；
+  内容与上次全量绿一致就直接通过。
+- **审计有档位、有上限**，由 Stop hook 判：界面小改（增删 ≤ 8 行）免审；其余一轮；审后又改同一页复审一次；
+  最多两轮，之后不再要求。只有 P0/P1 必须修，P2 进 `.workrules/backlog.md`。
+  审计模板加了置信度门槛与「没有问题就明说」，新增只核对原问题的复审模板。
+- **改动提醒只在文件第一次进入本会话时发一次**。原来每次编辑都提醒「立刻派审计子 agent」，是多轮审计的来源之一。
+- **接入标记改为 `.workrules/harness.json`**（随仓库提交），`.dev-state.json` 降级为可选的旧标记。
+  原来状态文件被 gitignore，worktree 里没有它，全部 hook 在 worktree 里静默失效。
+- 审计记录与拦截次数按页面 / 按会话分文件、只追加或原子写；页面名 `index.tsx` 取目录名，不再互相顶替。
+- `SKILL.md` 261 → 127 行：只留每个任务都用得上的规则，七铁律 + 三纪律合并为六条，
+  界面内容（token 规范页、界面失败模式）挪到新的 `references/ui.md`，宿主接线只留在 README。
+  去掉两处自相矛盾：「不存在本轮范围」对「不顺手重构」；「规则只能增加」对自进化里的「只加不删是反模式」。
+- `references/housekeeping.md` 并入 `self-maintenance.md`（去掉重复的事故叙述）；`self-evolution.md` 里与 README 重复的版本/同步说明改为指针。
+  体积预算改为 SKILL.md ≤ 150 行、references ≤ 1900 行（总量不变，从常驻挪到按需）。
+- `inspect-system.mjs` 不再读 `.dev-state.json` 的 `dirty`（旧字段会让机器资源检查误报）。
+
+### Added
+- **事件日志与复盘**：Stop hook、审计登记、闸门把每次结果追加进 `.dev-state.d/events.jsonl`；
+  `node scripts/retro.mjs` 汇总拦截原因、闸门每步耗时与红绿、多轮审计的页面、拦满后带病放行的会话、从没红过的规则。
+  规则的增删与退役以它为依据（`references/self-evolution.md`「改规则之前先看数据」）。
+- **卡死提示**：闸门连续 3 次红在同一步时，直接提示停止小改重试、先验证根因或退回检查点。
+- **闸门加测试步骤**：`harness.json` 的 `commands.test` 有值时自动作为一步 `code` 检查。
+- **逻辑改动要有测试**（Stop hook 新增一条）：项目有测试命令、本会话改了非界面的逻辑文件且增删 > 20 行、
+  却没碰任何测试文件 → 拦。`verify.testWithLogic: false` 关闭，`verify.logicLines` 调阈值。审计只管界面，这条给逻辑改动兜底。
+- **任务进度文件**：`.dev-state.d/tasks/<任务名>.md`（需求复述 + 验收 + 勾选步骤）。SessionStart 在开工、恢复、
+  `/clear`、上下文压缩之后注入"做到第几步、下一步是什么"；matcher 因此加了 `clear|compact`。
+- **开发循环加第 0 步「对齐需求」**：先复述要做什么和怎么算做对，再动手。
+- **`evals/README.md`**：8 个固定评测场景与记录表，改 skill 前后用实际执行模型各跑一遍，有场景退化就不回流。
+  是脚手架，不带可运行的夹具项目。
+- `tests/flow.test.mjs`：18 项端到端测试（只读放行、会话隔离、Bash 归属、变异不失效、审计收敛、范围判定、记账、
+  测试要求、事件与复盘、卡死检测、任务注入）。
+- `harness --check` 在没装 pre-push 时给出提示（不阻断）。
+
+### Migration
+1. `node scripts/skill-sync.mjs --update`，同步 hooks 与 `scripts/lib/gate-state.mjs`。
+2. 项目 `.claude/settings.json`：按 `hooks/settings.json` 并入新的 `PreToolUse`(Bash) 块，
+   `PostToolUse` 的 matcher 加上 `Bash`，`SessionStart` 的 matcher 改为 `startup|resume|clear|compact`。
+3. 项目自己的 `scripts/gate.mjs`：把结尾回写 `.dev-state.json` 的 `mark()` 换成
+   `recordGate(ROOT, { green, snapshot, full, startTree })`（`snapshot` / `startTree` 在闸门**开始时**取），
+   并参照模板给步骤标 `needs`、让默认不截图。只做前半句也能放行，只是没有按范围提速。
+   想要复盘数据与卡死提示，再照模板在结尾加一行 `logEvent(ROOT, { t: 'gate', green, steps, ms })`。
+   项目有测试命令但暂时不想被「逻辑改动要有测试」拦：在 `harness.json` 写 `"verify": { "testWithLogic": false }`。
+4. `.gitignore` 加 `.dev-state.d/`（2.5.0 已要求）；装 pre-push：
+   `f="$(git rev-parse --git-path hooks/pre-push)"; cp .claude/hooks/git/pre-push "$f"; chmod +x "$f"`
+5. `.dev-state.json` 里旧的 `dirty` / `gateGreen` / `reviewedPages` 不再被读取（仅未迁移闸门的回退用），可清空。
+
+### 未验证
+- 只在 macOS + Node 24 的临时仓库里跑通测试，**没有在 Windows / Git Bash 与 NAI3 等真实项目里跑过**。
+- Codex 是否给 `PreToolUse` 与 `session_id` 未确认：不给时 Bash 改动不归属、所有会话共用 `default`。
+- 评测场景没有实际跑过：需要你用 DeepSeek 在真实项目里跑，本仓库只给了场景与记录表。
+- 「逻辑改动要有测试」只看本会话有没有碰测试文件，不看测试是否真的覆盖了改动。
+- 范围判定没有 import 图：非页面文件一律按「全部页面」处理，是保守做法，不是最快做法。
+
 ## [2.5.0] - 2026-11-30
 
 影响面：hooks + scripts（新增会话级状态、只读快路径、仓库级闸门锁；mark-dirty 忽略项目外路径）。

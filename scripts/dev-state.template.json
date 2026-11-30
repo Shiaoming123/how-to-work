@@ -1,13 +1,4 @@
 {
-  "$comment": "复制到项目根，由 hooks 与 gate 自动维护。临时目录前缀的权威来源是 .workrules/harness.json（harness 契约）；这里的 tempPrefixes 仅作旧项目回退，新项目留空数组。",
-  "dirty": [],
-  "lastAudit": null,
-  "lastGate": null,
-  "gateGreen": false,
-  "reviewedPages": [],
-  "lastReview": null,
-  "pendingRules": [],
-  "lastDirtyFiles": [],
-  "stopBlockCount": 0,
+  "$comment": "接入标记，可选：项目有 .workrules/harness.json 就已算接入。hook 不再往这里写运行时状态——会话写入、审计记录、闸门台账都在 .dev-state.d/（必须加进 .gitignore）。tempPrefixes 仅作旧项目回退，权威来源是 harness 契约。",
   "tempPrefixes": []
 }
