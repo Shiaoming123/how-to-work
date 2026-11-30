@@ -177,6 +177,13 @@ test('审计收敛：大改要一轮，审后再改要复审一次，两轮后�
   assert.equal(stop(p, 's1').decision, 'approve')
 })
 
+test('审计标记结尾的英文句号不能写出带点的审计文件名', () => {
+  const p = makeProject()
+  hook(p.root, 'record-review.mjs', { last_assistant_message: '没有阻断项。\nAUDIT: Gallery.' })
+  const dir = path.join(p.root, '.dev-state.d', 'audits')
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('Gallery')), ['Gallery.log'])
+})
+
 test('界面小改免审，只要过闸门', () => {
   const p = makeProject()
   const text = fs.readFileSync(path.join(p.root, 'src/pages/Gallery.tsx'), 'utf8').replace('// line 3', '// tweaked')

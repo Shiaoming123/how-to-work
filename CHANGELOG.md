@@ -4,6 +4,19 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.0.5] - 2026-12-01
+
+影响面：hooks（`record-review.mjs` 的页面名解析，同一函数的第二种脏输入）。harness 契约不变，但 hooks 资产哈希变了，需 `--update`。
+受影响项目：所有用 SubagentStop 登记审计的项目（`audits/` 下出现 `X..log` / `X...log` 即可对上）。
+
+### Fixed
+- 3.0.4 只在反斜杠处截断，结论句末的**英文句号**仍会被 `MARK` 捕获（它按空白/中文标点停，英文 `.` 不在停止集内）。
+  `AUDIT: CharacterSheet.` 因此写成 `audits/CharacterSheet..log`（页面名 `CharacterSheet.` 通过了文件名安全校验），
+  闸门读 `CharacterSheet.log` 读不到，Stop hook 在复审已经做完时再次拦截。
+  现在 `cleanPage` 在去引号后剥掉行尾所有 `.`，再走 `^[\w.\-一-龥]{1,60}$` 校验。
+- 误记条目不会自动搬家：`--update` 只更新 hook，收尾需把 `X..log` 里的时间戳合并进 `X.log` 并删除脏文件（见 3.0.4 的同类处理）。
+
+
 ## [3.0.4] - 2026-11-30
 
 影响面：hooks（`record-review.mjs` 的页面名解析）。harness 契约不变，但 hooks 资产哈希变了，需 `--update`。

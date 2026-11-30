@@ -69,6 +69,10 @@ const main = async () => {
     String(p)
       .split('\\')[0]
       .replace(/["'`]/g, '')
+      /* 结论句末的英文句号也会被 MARK 一起捕获（它只按空白/标点停）：
+         `AUDIT: CharacterSheet.` 写出 `CharacterSheet..log`，闸门只读
+         `CharacterSheet.log`，审计照样等于没登记。 */
+      .replace(/\.+$/, '')
       .trim()
 
   /* 过滤占位符：prompt 模板里的 `AUDIT: <页面名>` 不是结论 */
