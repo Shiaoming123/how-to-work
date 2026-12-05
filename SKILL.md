@@ -3,7 +3,7 @@ name: how-to-work
 description: 审计闸门驱动的产品开发规范（HowToWork）。开发或改动产品的任何一层（交互、UI、组件、布局、动效、数据存储、接口封装）、给项目搭质量闸门与可复用规范、或让规范随项目演进时使用。触发场景：新项目启动、新功能、加控件/页面/交互、修溢出错位、改响应式、被反馈"不专业/不像成品"、同类问题反复出现、换技术栈（Web→App/桌面/CLI）、把某个项目的经验沉淀成流程。
 license: MIT
 metadata:
-  version: "3.0.5"
+  version: "3.1.0"
 ---
 
 # 审计闸门驱动的产品开发
@@ -29,7 +29,7 @@ metadata:
 
 ```
 0. 对齐需求           用自己的话复述要做什么 + 怎么算做对（数值/行为）。有歧义现在问，别做完才发现理解错了
-1. 检索现成方案       references/recon-first.md
+1. 检索现成方案       references/recon-first.md；缺领域能力时先用 find-skills 找现成 skill
 2. 定位现有实现       先读代码，别重写
 3. 实现（最小改动）   只解决当前问题。修 bug / 改逻辑：先写一条修之前会失败的用例，再改
 4. 加/更新审计规则    仅当这是新类型的缺陷；反向验证它会红
@@ -124,7 +124,7 @@ metadata:
 |---|---|
 | 先 plan 再动手 | `references/plan-first.md` |
 | 检索现成方案 / 逆向与爬取 | `references/recon-first.md`、`references/recon-rea-scrapling.md` |
-| **界面工作入口**（token、人因、布局稳定、动效的索引 + 界面失败模式） | `references/ui.md` |
+| **界面工作入口**（token、人因、布局稳定、动效、视觉方向） | `references/ui.md`；视觉方向可先用 `frontend-design` |
 | 闸门：跑法、范围、组成、耗时预算 | `references/gate.md` |
 | 独立审计：档位、模板、收敛 | `references/audit-subagent.md` |
 | 审计规则与可信度（变异/夹具/交叉验证） | `references/audit-rules.md`、`references/audit-trust.md` |

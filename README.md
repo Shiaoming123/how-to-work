@@ -199,13 +199,16 @@ node scripts/skill-sync.mjs --status --strict
 
 计划与审计默认复用宿主已有的 skill，不重复造规则：
 
+- 发现/安装新能力：`find-skills`（先核来源与安全审查，再 `-g` 安装）
 - 计划：`superpowers:writing-plans` → 用 `executing-plans` 执行
 - 未提交代码审计：`everything-claude-code:code-review`
 - 已提交审计：`superpowers:requesting-code-review`
 - 收尾验证：`superpowers:verification-before-completion`
-- 安全：`security-review`；UI：`apple-design` / `agent-design-system-builder`
+- 安全：`security-review`；UI 方向：`frontend-design`；UI 审计：`apple-design` / `agent-design-system-builder`
+- 探索式浏览器走查：`agent-browser`（项目测试套件仍是放行依据）
 
-缺失时回退到本 skill 的 `plan-first` / `audit-subagent`，不阻断。完整登记表见 `references/external-skills.md`。
+缺失时回退到本 skill 的 `plan-first` / `audit-subagent`，不阻断。安装命令、守卫条件与完整登记表见
+`references/external-skills.md`。
 
 ## 边界与已知限制
 
