@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 3.2.0 · **许可** MIT
+**版本** 3.2.1 · **许可** MIT
 
 ## 这是什么
 
@@ -163,10 +163,13 @@ node scripts/skill-sync.mjs --status --strict
 ```bash
 node "<skill>/scripts/knowledge.mjs" status
 node "<skill>/scripts/knowledge.mjs" discover "模型选型"
+node "<skill>/scripts/knowledge.mjs" recent
 node "<skill>/scripts/knowledge.mjs" read <文档ID> "缓存"
 ```
 
-`status` 只检查本地配置，不验证飞书认证或服务器权限。`discover` 和 `read` 成功返回 `ok` 才证明当次读取可用。配置缺失返回 `unconfigured`，执行被拒绝返回 `blocked`，继续处理不依赖知识库的工作。
+`status` 只检查本地配置。配置缺失返回 `unconfigured`，执行被拒绝返回 `blocked`，继续处理不依赖知识库的工作。
+
+已授权的设备在配置中指定 `inbox` 为专用收件箱文档 ID 即可直读，不要求开启写入。仅用 bind 创建的只读配置需先补此字段。每次核对账号、所有者、所在目录、标题和正文标记。`discover` 同时提供目录搜索和收件箱字面匹配（空格分词，全部匹配）；`recent` 跳过搜索，返回最近追加的至多五条完整格式记录。按记录标识去重，结果来自文档尾部最多八万字符，不保存本地副本。查看 `inbox.matches`、`inbox.url` 和 `more`。某一路失败或截断返回 `partial`，不可据此断定资料不存在。只有符合本工具写入格式的记录才能直接召回。
 
 新设备可在用户授权后运行一次 `node "<skill>/scripts/knowledge.mjs" bind <目录token> [更多目录token]`。这会为当前账号创建只读配置，不覆盖已有文件。每个目录首批 100 项中至少要有一个自己拥有的直接子文档。同一系统用户下的多个 Agent 共用配置，目录标识不要提交到仓库。
 
