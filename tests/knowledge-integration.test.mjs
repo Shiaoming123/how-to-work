@@ -43,7 +43,8 @@ test('one update supplies the knowledge skill, tool and session entry without se
   assert.equal(fs.readFileSync(path.join(f.project, '.workrules/knowledge-use.md'), 'utf8'), fs.readFileSync(path.join(f.installed, knowledge), 'utf8'))
   assert.equal(fs.readFileSync(path.join(f.project, 'scripts/knowledge.mjs'), 'utf8'), fs.readFileSync(path.join(f.installed, 'scripts/knowledge.mjs'), 'utf8'))
   const config = JSON.parse(fs.readFileSync(path.join(f.project, '.workrules/harness.json'), 'utf8'))
-  assert.equal(config.skill.version, '3.8.0')
+  // 锁必须等于本次安装的版本；读源 VERSION，避免每次发版都来改断言
+  assert.equal(config.skill.version, fs.readFileSync(path.join(source, 'VERSION'), 'utf8').trim())
   assert.ok(config.skill.assets[knowledge])
   assert.ok(config.skill.assets['scripts/knowledge.mjs'])
   assert.ok(config.skill.assets['scripts/handoff.mjs'])

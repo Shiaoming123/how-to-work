@@ -17,6 +17,8 @@
   现在改用 `fs.realpathSync` 比较（`handoff.mjs`、`knowledge.mjs` 早已如此）。
 - `tests/recheck.test.mjs` 的并发写入用例在 macOS 上一直红，原因就是上面的 `mkdtemp` 路径（`/var/...`）与 realpath 不等；
   修复后 64 项测试在 macOS + Node 22.23.4 全绿。该用例原本就覆盖了这个缺陷，未新增测试。
+- `tests/knowledge-integration.test.mjs` 把锁版本写成常量 `3.8.0`，一发版就红。改为读源 `VERSION` 后比较，
+  断言意图不变（项目锁 = 本次安装版本），不再需要每次发版改测试。
 
 ## [3.8.0] - 2026-12-13
 
