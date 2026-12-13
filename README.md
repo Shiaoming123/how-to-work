@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 3.6.0 · **许可** MIT
+**版本** 3.8.1 · **许可** MIT
 
 ## 这是什么
 
@@ -292,7 +292,10 @@ node "<skill>/scripts/knowledge.mjs" read <文档ID> "缓存"
 ## 边界与已知限制
 
 - **规则与旧脚本只在 Windows 11 + Git Bash + Node 24 实测**；3.0.0 的 hooks / 闸门台账 / 测试在 macOS + Node 24 跑通，
-  3.2.0 在 Windows + Git Bash + Node 24 跑通 22 项隔离回归，包括安装、升级和 SessionStart 提示。真实项目、Linux 与 Codex 客户端的 `SessionStart` 仍需验证。发现差异先补测试，再改断言。
+  3.2.0 在 Windows + Git Bash + Node 24 跑通 22 项隔离回归，包括安装、升级和 SessionStart 提示。
+  3.8.1 在 macOS（27.2.1 / Apple M4 / Node 22.23.4）跑通 64 项测试，并实测安装目录升级、项目同步、飞书绑定、
+  跨设备 `handoff` 的 list / all / open / resolve 回读与 `knowledge` 的 status / discover / recent / read。
+  真实项目、Linux 与 Codex 客户端的 `SessionStart` 仍需验证。发现差异先补测试，再改断言。
 - **不包含业务代码**，也不替项目决定技术栈；栈识别只是草稿，项目契约才是权威。
 - **本地状态**：闸门与版本锁保存在项目中，知识读取与追加使用飞书网络服务；云端会话需要可访问的技能和工具。
 - **仓库公开**（2026-12-13 已核对 GitHub 可见性）。个人知识配置、文档标识、原文和认证数据保存在用户受控位置，不随技能发布。

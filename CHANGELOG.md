@@ -4,6 +4,20 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.8.1] - 2026-12-13
+
+影响面：scripts（`recheck.mjs` / `harness.mjs` / `retro.mjs` 的主模块判定）。hooks、harness 契约与规则文本不变。
+受影响项目：全部接入项目（跑一次 `skill-sync --update` 消除树哈希提示）；在符号链接路径下工作的项目从「静默不执行」恢复为正常执行。
+
+### Fixed
+- 三个脚本用 `path.resolve(process.argv[1])` 与 `import.meta` 比较来判断「是不是被当作命令入口」，但 Node 会把模块解析到 **realpath**。
+  当脚本经符号链接路径调用时（macOS 上 `/tmp`→`/private/tmp`、`/var`→`/private/var`，或项目目录本身是链接），
+  两侧不相等，入口分支被跳过：进程 **退出码 0、零输出**。
+  `recheck.mjs` 因此 `list` 看起来「没有待核项」、`resolve` 看起来「已成功」而实际没写；`harness --check` 与 `retro` 同样空转。
+  现在改用 `fs.realpathSync` 比较（`handoff.mjs`、`knowledge.mjs` 早已如此）。
+- `tests/recheck.test.mjs` 的并发写入用例在 macOS 上一直红，原因就是上面的 `mkdtemp` 路径（`/var/...`）与 realpath 不等；
+  修复后 64 项测试在 macOS + Node 22.23.4 全绿。该用例原本就覆盖了这个缺陷，未新增测试。
+
 ## [3.8.0] - 2026-12-13
 
 ### Added

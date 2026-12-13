@@ -12,6 +12,7 @@
  *
  * 默认只读。--review 仅追加本地复核标记。
  */
+import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { logEvent, readEvents } from './lib/gate-state.mjs'
@@ -254,7 +255,12 @@ export function summarize(events) {
   }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename
+// realpath：符号链接入口（macOS /var -> /private/var、链接的项目目录）也要认作主模块
+const isMain = (() => {
+  if (!process.argv[1]) return false
+  const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+  return real(process.argv[1]) === real(import.meta.filename)
+})()
 if (isMain) {
   const events = readEvents(ROOT).filter((e) => Date.parse(e?.at) >= since && Date.parse(e.at) <= Date.now())
   if (args.includes('--effect')) {

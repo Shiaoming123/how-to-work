@@ -102,7 +102,12 @@ export function review(project,op,data={},home=os.homedir()){
  finally{fs.unlinkSync(tmp)}
  return {status:row.status,id:row.id,rev:row.rev}
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+// A symlinked entry path (macOS /var -> /private/var, linked project dirs) must still count as main.
+const isMain=()=>{
+ try{return !!process.argv[1]&&fs.realpathSync(process.argv[1])===fs.realpathSync(fileURLToPath(import.meta.url))}
+ catch{return false}
+}
+if(isMain()){
  try{
   const [op='list',id]=process.argv.slice(2)
   requireValue(['list','all','show','open','resolve','reopen'].includes(op))

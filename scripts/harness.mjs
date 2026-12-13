@@ -249,8 +249,10 @@ export function initHarness(root = ROOT, { write = true } = {}) {
 /* ------------------------------------------------------------------- CLI */
 const isMain = (() => {
   if (!process.argv[1]) return false
-  const a = path.resolve(process.argv[1])
-  const b = fileURLToPath(import.meta.url)
+  // realpath：入口通过符号链接调用（macOS /var -> /private/var、链接的项目目录）时也要认出自己
+  const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+  const a = real(process.argv[1])
+  const b = real(fileURLToPath(import.meta.url))
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 })()
 
