@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 3.3.0 · **许可** MIT
+**版本** 3.4.0 · **许可** MIT
 
 ## 这是什么
 
@@ -128,6 +128,7 @@ node scripts/skill-sync.mjs --status --strict
 | 校验项目契约 | `node scripts/harness.mjs --check` |
 | 看哪些改动还没过闸门 | `node scripts/gate.mjs --status` |
 | 复盘流程表现（拦截原因、闸门耗时、多轮审计、没红过的规则） | `node scripts/retro.mjs --days=30` |
+| 比较保留、增加、调整和删除规则的候选 | 从安装目录运行 [离线对照实验](evals/protocol.md)，不写入项目或知识库 |
 
 **同步规则（三方判断，不静默覆盖）**：
 
