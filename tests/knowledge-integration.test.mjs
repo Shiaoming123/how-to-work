@@ -43,7 +43,7 @@ test('one update supplies the knowledge skill, tool and session entry without se
   assert.equal(fs.readFileSync(path.join(f.project, '.workrules/knowledge-use.md'), 'utf8'), fs.readFileSync(path.join(f.installed, knowledge), 'utf8'))
   assert.equal(fs.readFileSync(path.join(f.project, 'scripts/knowledge.mjs'), 'utf8'), fs.readFileSync(path.join(f.installed, 'scripts/knowledge.mjs'), 'utf8'))
   const config = JSON.parse(fs.readFileSync(path.join(f.project, '.workrules/harness.json'), 'utf8'))
-  assert.equal(config.skill.version, '3.6.0')
+  assert.equal(config.skill.version, '3.7.0')
   assert.ok(config.skill.assets[knowledge])
   assert.ok(config.skill.assets['scripts/knowledge.mjs'])
   const before = computeTreeHash(f.installed)
@@ -62,7 +62,7 @@ test('minor upgrade adds missing knowledge assets while preserving an existing p
   assert.equal(f.sync().status, 0)
   const local = '// existing project patch\n'
   f.write(f.project, 'scripts/retro.mjs', local)
-  f.write(f.installed, 'VERSION', '3.6.0\n')
+  f.write(f.installed, 'VERSION', '3.7.0\n')
   f.write(f.installed, knowledge, skillText)
   f.write(f.installed, 'scripts/knowledge.mjs', tool)
   const result = f.sync()
@@ -70,7 +70,7 @@ test('minor upgrade adds missing knowledge assets while preserving an existing p
   assert.equal(fs.readFileSync(path.join(f.project, 'scripts/retro.mjs'), 'utf8'), local)
   assert.ok(fs.existsSync(path.join(f.project, '.workrules/knowledge-use.md')))
   assert.ok(fs.existsSync(path.join(f.project, 'scripts/knowledge.mjs')))
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.project, '.workrules/harness.json'))).skill.version, '3.6.0')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.project, '.workrules/harness.json'))).skill.version, '3.7.0')
 })
 
 test('session entry remains advisory without knowledge configuration and does not run the knowledge tool', (t) => {
@@ -89,4 +89,18 @@ test('session entry remains advisory without knowledge configuration and does no
   const missing = f.run('.claude/hooks/session-check.mjs')
   assert.equal(missing.status, 0, missing.stderr)
   assert.doesNotMatch(missing.stdout, /收尾判断/)
+})
+
+test('pending questions are counted without injecting content, resolved items disappear',async t=>{
+ const f=fixture(t)
+ assert.equal(f.sync().status,0)
+ const {review}=await import('../scripts/recheck.mjs')
+ const home=path.dirname(f.project)
+ const start=()=>spawnSync(process.execPath,['.claude/hooks/session-check.mjs'],{cwd:f.project,encoding:'utf8',env:{...process.env,HOME:home,USERPROFILE:home,HOW_TO_WORK_SKILL:f.installed,CLAUDE_PROJECT_DIR:f.project}}).stdout
+ const {id,rev}=review(f.project,'open',{topic:'sample',scope:'device',question:'private issue',basis:'two notes',next:'check file'},home)
+ const active=start()
+ assert.match(active,/1 个待核问题/)
+ assert.doesNotMatch(active,/private issue/)
+ review(f.project,'resolve',{id,rev,result:'present',check:'read config',proof:[{file:'.workrules/harness.json',contains:'project'}]},home)
+ assert.doesNotMatch(start(),/个待核问题/)
 })

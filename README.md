@@ -211,6 +211,14 @@ node "<skill>/scripts/knowledge.mjs" read <文档ID> "缓存"
 - 有冲突：写 `<file>.upstream` 并在会话里点名。
 - major 版本默认不自动合并；确认后设置 `allowMajor: true`。
 
+## 本机待核问题
+
+在已接入的项目用 node scripts/recheck.mjs list 查看待核项，all 同时列出历史结论，show ID 查看记录。已解决的依据文件发生变化时 list 会标记 stale。SessionStart 只统计显式打开的问题，不读取证据、原文或访问云端。没有该钩子的宿主由项目知识入口按需调用。用法见 skills/knowledge-use/SKILL.md。它核实的是文件内容片段与指纹，不执行记录里的命令，不能替代真实运行或语义判断。
+
+未加载会话钩子的项目，可在现有开发入口注明「续办、核对实现或资料有分歧时，用 `node scripts/recheck.mjs all` 找相关问题，按 `.workrules/knowledge-use.md` 查证。有证据时更新原项，缺证据时只留影响后续决策的问题。」同步工具不会改写项目自有入口。仅在允许本机记录的范围内写入。
+
+每个问题以规范化的主题、范围和提问去重。按项目物理路径和项目名称隔离，存入 ~/.local/state/how-to-work/recheck 下的本机历史。移动、改名、换机或新工作树不自动继承。使用支持硬链接的本机文件系统；失败不改变开发闸门。记录仅追加，无后台扫描；请勿存入客户原文和敏感材料。
+
 ## 版本与发布
 
 ### 版本语义

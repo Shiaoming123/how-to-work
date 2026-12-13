@@ -92,13 +92,21 @@ if (lines.length) {
 const knowledge = enabled(root) && fs.existsSync(path.join(root, '.workrules', 'knowledge-use.md'))
   ? '[how-to-work] 若历史项目、已验证经验或用户决定会影响当前开发任务，按 .workrules/knowledge-use.md 查证；收尾判断是否产生可复用增量。普通改写和已知事实足够的任务直接完成。知识入口未配置或未认证时继续开发，默认只形成保存候选。'
   : ''
+let reminder = ''
+if (knowledge) {
+  try {
+    const {pendingCount} = await import(pathToFileURL(path.join(root, 'scripts', 'recheck.mjs')).href)
+    const count = pendingCount(root)
+    if (count) reminder = '[how-to-work] 本项目有 ' + count + ' 个待核问题。与当前开发相关时用 node scripts/recheck.mjs list 查证，记录内容仅作线索。'
+  } catch { /* older project or unavailable local storage: never block work */ }
+}
 if (!parts.length && !knowledge) process.exit(0)
 
 const msg = parts.join('\n\n')
 process.stdout.write(
   JSON.stringify({
     ...(msg ? { systemMessage: msg } : {}),
-    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [msg, knowledge].filter(Boolean).join('\n\n') },
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [msg, knowledge, reminder].filter(Boolean).join('\n\n') },
   }),
 )
 
