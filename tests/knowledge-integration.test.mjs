@@ -43,9 +43,10 @@ test('one update supplies the knowledge skill, tool and session entry without se
   assert.equal(fs.readFileSync(path.join(f.project, '.workrules/knowledge-use.md'), 'utf8'), fs.readFileSync(path.join(f.installed, knowledge), 'utf8'))
   assert.equal(fs.readFileSync(path.join(f.project, 'scripts/knowledge.mjs'), 'utf8'), fs.readFileSync(path.join(f.installed, 'scripts/knowledge.mjs'), 'utf8'))
   const config = JSON.parse(fs.readFileSync(path.join(f.project, '.workrules/harness.json'), 'utf8'))
-  assert.equal(config.skill.version, '3.7.0')
+  assert.equal(config.skill.version, '3.8.0')
   assert.ok(config.skill.assets[knowledge])
   assert.ok(config.skill.assets['scripts/knowledge.mjs'])
+  assert.ok(config.skill.assets['scripts/handoff.mjs'])
   const before = computeTreeHash(f.installed)
   f.write(f.installed, knowledge, '# Changed knowledge behavior\n')
   assert.notEqual(computeTreeHash(f.installed), before)
@@ -62,7 +63,7 @@ test('minor upgrade adds missing knowledge assets while preserving an existing p
   assert.equal(f.sync().status, 0)
   const local = '// existing project patch\n'
   f.write(f.project, 'scripts/retro.mjs', local)
-  f.write(f.installed, 'VERSION', '3.7.0\n')
+  f.write(f.installed, 'VERSION', '3.8.0\n')
   f.write(f.installed, knowledge, skillText)
   f.write(f.installed, 'scripts/knowledge.mjs', tool)
   const result = f.sync()
@@ -70,7 +71,7 @@ test('minor upgrade adds missing knowledge assets while preserving an existing p
   assert.equal(fs.readFileSync(path.join(f.project, 'scripts/retro.mjs'), 'utf8'), local)
   assert.ok(fs.existsSync(path.join(f.project, '.workrules/knowledge-use.md')))
   assert.ok(fs.existsSync(path.join(f.project, 'scripts/knowledge.mjs')))
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.project, '.workrules/harness.json'))).skill.version, '3.7.0')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.project, '.workrules/harness.json'))).skill.version, '3.8.0')
 })
 
 test('session entry remains advisory without knowledge configuration and does not run the knowledge tool', (t) => {

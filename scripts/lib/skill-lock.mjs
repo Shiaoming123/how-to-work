@@ -40,6 +40,7 @@ export const CORE_ASSETS = [
   'scripts/retro.mjs',
   'scripts/knowledge.mjs',
   'scripts/recheck.mjs',
+  'scripts/handoff.mjs',
   'skills/knowledge-use/SKILL.md',
   'hooks/git/pre-push',
 ]
