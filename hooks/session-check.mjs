@@ -89,13 +89,16 @@ const lines = await skillNotices()
 if (lines.length) {
   parts.push(`[how-to-work] skill 状态：\n${lines.map((i) => `· ${i}`).join('\n')}\n跑 node scripts/skill-sync.mjs --status 查看所有项目。`)
 }
-if (!parts.length) process.exit(0)
+const knowledge = enabled(root) && fs.existsSync(path.join(root, '.workrules', 'knowledge-use.md'))
+  ? '[how-to-work] 若历史项目、已验证经验或用户决定会影响当前开发任务，按 .workrules/knowledge-use.md 查证；收尾判断是否产生可复用增量。普通改写和已知事实足够的任务直接完成。知识入口未配置或未认证时继续开发，默认只形成保存候选。'
+  : ''
+if (!parts.length && !knowledge) process.exit(0)
 
 const msg = parts.join('\n\n')
 process.stdout.write(
   JSON.stringify({
-    systemMessage: msg,
-    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: msg },
+    ...(msg ? { systemMessage: msg } : {}),
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [msg, knowledge].filter(Boolean).join('\n\n') },
   }),
 )
 

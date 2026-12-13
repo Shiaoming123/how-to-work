@@ -229,17 +229,20 @@ test('闸门记账：开始后才改的文件不算过；全量树等于提交�
 test('闸门脚本：按范围跑、记账、无改动时直接通过', () => {
   const p = makeProject()
   const gatePath = path.join(p.root, 'scripts', 'gate.mjs')
+  p.write('scripts/static-fixture.mjs', 'console.log("static ran")\n')
+  p.write('scripts/layout-fixture.mjs', 'console.log("layout " + process.argv[2])\n')
   /* 把模板里的项目命令换成能在空项目里跑的占位步骤，保留 needs / after 结构 */
   const src = fs.readFileSync(gatePath, 'utf8')
   const a = src.indexOf('const STEPS = [')
   const b = src.indexOf('\n]\n', a) + 3
   const steps = `const STEPS = [
   { label: 'harness', needs: 'always', cmd: 'node', argv: ['scripts/harness.mjs', '--check'] },
-  { label: 'static', needs: 'code', cmd: 'node', argv: ['-e', 'console.log("static ran")'] },
-  { label: 'layout', needs: 'ui', after: true, cmd: 'node', argv: ({ pages }) => ['-e', 'console.log("layout " + process.argv[1])', String(pages)] },
+  { label: 'static', needs: 'code', cmd: 'node', argv: ['scripts/static-fixture.mjs'] },
+  { label: 'layout', needs: 'ui', after: true, cmd: 'node', argv: ({ pages }) => ['scripts/layout-fixture.mjs', String(pages)] },
 ]
 `
   fs.writeFileSync(gatePath, src.slice(0, a) + steps + src.slice(b))
+  git(p.root, 'add', '--', 'scripts/static-fixture.mjs', 'scripts/layout-fixture.mjs')
   git(p.root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'gate')
   const gate = (...argv) =>
     spawnSync(process.execPath, [gatePath, ...argv], { encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.root } })

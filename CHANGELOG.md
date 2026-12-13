@@ -4,6 +4,22 @@
 
 每条记录必须写清**影响面**：规则文本 / hooks / harness 契约 / 仅文档。
 
+## [3.2.0] - 2026-12-13
+
+影响面：知识使用规则、配套工具与 SessionStart 提示。harness 契约和原有闸门不变。
+受影响项目：更新安装目录后运行一次 `node "<skill>/scripts/skill-sync.mjs" --update --project .`；已有 `autoUpdate: true` 的项目沿用自动同步。未启用自动更新的项目保持当前版本。
+
+### Added
+- 自带 `skills/knowledge-use/SKILL.md`，同步到项目 `.workrules/knowledge-use.md`，配套 `scripts/knowledge.mjs` 一起进入资产版本锁与树哈希。一次升级即可取得知识能力，无须额外安装技能。
+- SessionStart 在项目存在知识规则时向 Agent 注入按需查证与收尾增量判断。缺配置、认证或工具时继续开发，默认只形成保存候选。
+
+### Changed
+- 主技能与知识技能形成开发、验证和知识复用入口。个人地址、身份及写入范围由用户配置提供，公共包不携带个人资料。
+- README 区分不兼容的执行契约变更与兼容新增，保留 major 升级保护与三方同步行为。
+
+### Migration
+- 更新安装目录并通过新版同步器同步项目后，重启或恢复已接线的会话以获取 SessionStart 提示。3.1.0 项目内旧同步器需执行两次才取得新增资产，直接调用安装目录的新脚本可一次完成。无需修改已有业务代码或授权范围。已有本地补丁继续保留并按冲突提示处理。
+
 ## [3.1.0] - 2026-12-05
 
 影响面：规则文本 + `references/external-skills.md`。hooks 与 harness 契约不变；树哈希变了，项目跑一次

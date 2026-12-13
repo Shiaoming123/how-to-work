@@ -38,6 +38,8 @@ export const CORE_ASSETS = [
   'scripts/lib/gate-lock.mjs',
   'scripts/lib/gate-state.mjs',
   'scripts/retro.mjs',
+  'scripts/knowledge.mjs',
+  'skills/knowledge-use/SKILL.md',
   'hooks/git/pre-push',
 ]
 
@@ -51,6 +53,7 @@ export const OPTIONAL_ASSETS = [
 /** skill 相对路径 → 项目相对路径。hooks 放 .claude/hooks，scripts 放 scripts/ */
 export function assetDest(rel) {
   const parts = rel.split('/')
+  if (rel === 'skills/knowledge-use/SKILL.md') return path.join('.workrules', 'knowledge-use.md')
   return parts[0] === 'hooks' ? path.join('.claude', 'hooks', ...parts.slice(1)) : path.join(...parts)
 }
 

@@ -3,7 +3,7 @@ name: how-to-work
 description: 审计闸门驱动的产品开发规范（HowToWork）。开发或改动产品的任何一层（交互、UI、组件、布局、动效、数据存储、接口封装）、给项目搭质量闸门与可复用规范、或让规范随项目演进时使用。触发场景：新项目启动、新功能、加控件/页面/交互、修溢出错位、改响应式、被反馈"不专业/不像成品"、同类问题反复出现、换技术栈（Web→App/桌面/CLI）、把某个项目的经验沉淀成流程。
 license: MIT
 metadata:
-  version: "3.1.0"
+  version: "3.2.0"
 ---
 
 # 审计闸门驱动的产品开发
@@ -15,6 +15,8 @@ metadata:
 
 本文只放**每个任务都用得上**的规则。碰界面时再读 `references/ui.md`；其余细则按文末的表按需读。
 **读规则顺序：先项目的 `.workrules/rules.md`，再本文。**
+
+旧项目、个人环境或既有决定可能改变方案时，按 `skills/knowledge-use/SKILL.md` 查证；收尾识别可复用的新决定和实测经验。已加载独立 `knowledge-use` 时沿用同一证据，无需重复检索。未配置或未认证不阻断开发，保存默认形成候选。
 
 ## 六条铁律
 
@@ -131,5 +133,6 @@ metadata:
 | 自维稳与收尾清理（探针/拦截/清理 + harness 契约） | `references/self-maintenance.md` |
 | 自进化、版本锁 | `references/self-evolution.md` |
 | 外援 skill 登记与回退 | `references/external-skills.md` |
+| 知识检索、证据与沉淀 | `skills/knowledge-use/SKILL.md`（项目同步到 `.workrules/knowledge-use.md`） |
 
 接入新项目、接线 hooks、同步与发版见仓库 `README.md`。

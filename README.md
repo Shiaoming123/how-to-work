@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 3.0.0 · **许可** MIT · **仓库** 私有（内部使用与迭代）
+**版本** 3.2.0 · **许可** MIT
 
 ## 这是什么
 
@@ -35,10 +35,11 @@
 │   └── lib/              # skill 锁、栈识别、临时目录守卫、闸门锁与闸门台账
 ├── tests/                # 端到端测试：node --test tests/*.test.mjs
 ├── evals/                # 固定评测场景：改 skill 前后各跑一遍，防止行为退化
+├── skills/knowledge-use/ # 自带知识检索与沉淀技能，独立加载时也能使用
 └── references/           # 按需加载的细则（plan、recon、审计、动效、自进化……）
 ```
 
-可执行资产（`hooks/` 与 `scripts/`）会被复制进接入项目；`SKILL.md`、`references/` 由宿主按需加载。
+可执行资产（`hooks/` 与 `scripts/`）会被复制进接入项目；知识技能同时复制到 `.workrules/knowledge-use.md`。主 `SKILL.md`、`references/` 由宿主按需加载。
 
 ## 接入一个新项目
 
@@ -135,6 +136,46 @@ node scripts/skill-sync.mjs --status --strict
 - 项目文件不存在 → 复制
 - 可选资产（`inspect-system.mjs`、`clean-temp.mjs`、`temp-guard.mjs`）项目没有就不添加
 
+### 开发任务中的知识使用
+
+更新安装目录到 3.2.0 后，用新版同步器执行一次 `node "<skill>/scripts/skill-sync.mjs" --update --project .`，项目会同时获得 `scripts/knowledge.mjs` 和 `.workrules/knowledge-use.md`。已接线的 SessionStart 会提示 Agent 判断历史项目、用户决定或实测经验是否影响当前任务，并在收尾识别可复用增量。无需另行安装知识技能；也不会为简单任务启动检索。
+
+从 3.1.0 升级时，项目内旧同步器尚不知道新增资产。直接运行项目内旧脚本会先更新同步器，再运行一次才能取得新文件；上面的安装目录命令一次完成。旧版自动下发链也可能需下一次 SessionStart 才收敛。保留原有 `autoUpdate` 开关，不自动为未启用的项目开启它。
+
+独立使用知识技能的 Agent 可从 `skills/knowledge-use/SKILL.md` 加载相同规则，继续开发时关联 how-to-work 的验证要求。没有 hooks 的宿主通过主 `SKILL.md` 获得入口。是否自动加载仍取决于宿主的技能发现与会话配置。
+
+知识服务地址、身份和写入范围保存在用户配置中。更新只交付通用工具与规则，不复制个人资料，也不授予新权限。未配置或认证不可用时，开发继续进行。保存默认形成候选，实际写入需要已明确授权的目标和动作。自动更新仍遵循下节的显式配置。
+
+#### 配置飞书入口
+
+用户配置文件为 `~/.config/how-to-work/knowledge.json`，请保存在用户目录中，不提交到项目或技能仓库。读取需要已安装并登录的官方 `lark-cli`，执行身份固定为 `user`。先绑定允许读取的目录，再测试入口和局部正文。
+
+```json
+{
+  "account": "替换为当前账号的64位小写SHA256值",
+  "folders": ["替换为允许读取的文件夹token"],
+  "allowAppend": false
+}
+```
+
+`account` 是 `SHA256(appId + '/' + openId)`，使用当前 `lark-cli auth status --json` 的 `appId` 和 `identities.user.openId` 计算。只把摘要存入配置，不存访问令牌。`folders` 必须是 1–12 个目录 token；脚本只读取这些目录的**直接子文档**，不会递归进入子目录。需要更多层时显式添加对应目录。每次读取都会重新核对当前账号、文档所有者和直接归属。
+
+```bash
+node "<skill>/scripts/knowledge.mjs" status
+node "<skill>/scripts/knowledge.mjs" discover "模型选型"
+node "<skill>/scripts/knowledge.mjs" read <文档ID> "缓存"
+```
+
+`status` 只检查本地配置，不验证飞书认证或服务器权限。`discover` 和 `read` 成功返回 `ok` 才证明当次读取可用。配置缺失返回 `unconfigured`，执行被拒绝返回 `blocked`，继续处理不依赖知识库的工作。
+
+新设备可在用户授权后运行一次 `node "<skill>/scripts/knowledge.mjs" bind <目录token> [更多目录token]`。这会为当前账号创建只读配置，不覆盖已有文件。每个目录首批 100 项中至少要有一个自己拥有的直接子文档。同一系统用户下的多个 Agent 共用配置，目录标识不要提交到仓库。
+
+如用户明确授权持续追加，才增加 `"allowAppend": true`、`"inbox": "专用文档token"`、`"sharing": "closed"` 或 `"tenant_readable"` 和 `"external": "当前外部分享设置值"`。后两个字段分别固定为 `drive +permission-get-setting` 返回的 `link_share_entity` 和 `external_access_entity`。目标必须是当前用户拥有、位于绑定目录直接下级、标题为“开发经验收件箱”、正文含 `KU-INBOX` 的专用文档。脚本检查唯一所有者和分享设置，不修改权限。该工具只追加简短记录，不改已有知识正文。脚本检查常见敏感模式，仍须由调用者核实来源与信息边界。异常退出留下 knowledge.json.lock 时，先核对收件箱和本机写入进程，确认没有在途操作后再处理锁。
+
+`capture` 从标准输入读取包含 `kind`、`topic`、`fact`、`scope`、`evidence`、`verified`、`sensitive` 的 JSON，字段约定见 [知识技能](skills/knowledge-use/SKILL.md)。`candidate` 表示没有写入，`duplicate` 表示已存在，`saved` 表示追加后已回读。若返回 `unknown-check-inbox`，先读回确认，禁止直接重试。
+
+每个收件箱只允许一个写入设备，其他设备保持 `allowAppend: false`。去重与追加不是原子操作，没有跨设备并发保证；单写入设备也应串行执行。Windows 当前调用 `%APPDATA%/npm/node_modules/@larksuite/cli/scripts/run.js`，仅覆盖官方 npm 全局安装的默认布局；自定义 npm prefix、其他安装方式或缺少 `APPDATA` 时需要适配，不能假定已可用。macOS/Linux 从 `PATH` 调用 `lark-cli`，尚需各端实测。
+
 冲突解决后跑 `--update --resolve <路径>`，把当前本地版本登记为新的补丁基线。
 已登记的补丁是预期状态，`--strict` 不会因此报错。
 
@@ -154,8 +195,8 @@ node scripts/skill-sync.mjs --status --strict
 
 | 变更 | 版本 | 项目侧影响 |
 | --- | --- | --- |
-| hooks/scripts 行为、harness 契约 | major | 闸门红，必须 `skill-sync --update` |
-| 新增/修改通用规则（文本） | minor | 下次读取生效；闸门提示落后 |
+| 不兼容的 hooks/scripts 行为、harness 契约 | major | 闸门红，必须 `skill-sync --update` |
+| 新增/修改通用规则、兼容的可选工具或提示 | minor | 文本下次读取生效；新增项目资产跑一次 `skill-sync --update` |
 | 错字、死链、措辞、README/License | patch | 无需动作；跑一次 `--update` 消除树哈希提示 |
 
 `VERSION`、`SKILL.md` 的 `metadata.version`、`CHANGELOG.md` 的标题、git tag 必须一致。
@@ -213,11 +254,10 @@ node scripts/skill-sync.mjs --status --strict
 ## 边界与已知限制
 
 - **规则与旧脚本只在 Windows 11 + Git Bash + Node 24 实测**；3.0.0 的 hooks / 闸门台账 / 测试在 macOS + Node 24 跑通，
-  **尚未在 Windows 与真实项目里验证**；Linux 与 Codex 的 `SessionStart` 未验证。发现差异先补测试，再改断言。
+  3.2.0 在 Windows + Git Bash + Node 24 跑通 22 项隔离回归，包括安装、升级和 SessionStart 提示。真实项目、Linux 与 Codex 客户端的 `SessionStart` 仍需验证。发现差异先补测试，再改断言。
 - **不包含业务代码**，也不替项目决定技术栈；栈识别只是草稿，项目契约才是权威。
-- **本地优先**：状态与锁都在项目里，没有网络依赖；云端会话需要把 skill 随仓库 vendored。
-- **仓库目前私有**。公开前需要：清理个人路径与私有项目名、补 `PROVENANCE.md`、
-  在 README 标注公开支持范围；`LICENSE.md` 已按 MIT 准备。
+- **本地状态**：闸门与版本锁保存在项目中，知识读取与追加使用飞书网络服务；云端会话需要可访问的技能和工具。
+- **仓库公开**（2026-12-13 已核对 GitHub 可见性）。个人知识配置、文档标识、原文和认证数据保存在用户受控位置，不随技能发布。
 - **没有 CI**：验证靠上面的命令清单与 `node --test tests/*.test.mjs`，发版前必须在本机跑完。
 
 ## License
