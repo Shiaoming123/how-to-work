@@ -2,7 +2,7 @@
 
 > 审计闸门驱动的产品开发规范 —— 给 AI 编码代理装上一套可执行、可检查、可自生长的开发流程。
 
-**版本** 3.2.1 · **许可** MIT
+**版本** 3.3.0 · **许可** MIT
 
 ## 这是什么
 
@@ -181,6 +181,24 @@ node "<skill>/scripts/knowledge.mjs" read <文档ID> "缓存"
 
 冲突解决后跑 `--update --resolve <路径>`，把当前本地版本登记为新的补丁基线。
 已登记的补丁是预期状态，`--strict` 不会因此报错。
+
+### 经验生命周期
+
+`node scripts/knowledge.mjs review` 只读扫描已绑定收件箱。它列出经验标识、摘要、复用事件和实际覆盖范围，不受 recent 的五条上限影响。超过八万字符或遇截断，结果为 partial，不能据此给单条经验定性。未被工具识别的旧格式、其他目录、其他收件箱和未登记的使用不在统计内。
+
+用 `node scripts/knowledge.mjs review KU-编号` 接收标准输入 JSON。Agent 查原始证据，脚本检查候选条件。可用字段如下。
+
+| 字段 | 如何填写 |
+|---|---|
+| validity | current、superseded、conflict 或 unknown。分别为当前有效、被替代、存在矛盾和未确认 |
+| scope、relation | 适用范围 same、different、unknown。内容关系 extends、duplicate、none |
+| target、basis | 目标页面或替代依据的定位符，以及实际核对过的判断理由 |
+| disposable、unique、costlyToRepeat | 是否临时、是否含独有价值、是否代价高昂。未知时省略 |
+| rule | procedure 为可迁移方法，boundary 为边界，counterexample 为反例，check 为已运行的检查，independentCases 为独立案例标识数组。checkedArtifacts 为本次实际查阅的交付产物标识数组，使用登记时的 proof 原值，不是摘要或原实验编号。只在两个不同项目与任务中各自匹配到可核对的不同产物才满足门槛。仅在确实通用且已验证时填 portable 和 verified 为 true |
+
+例如 `{"validity":"current","scope":"same","relation":"extends","target":"guide#metrics","basis":"同一组测试，旧表只有原数值，新增了能抓住单位误用的断言"}` 可产生 merge-candidate。只读输出始终带 advisory，不改文档和规则。跨两个项目、两个任务且有两个独立案例才有资格成为 Skill 候选。项目名和案例的真实性、测试结果与适用范围仍由 Agent 查证。检查次数不能证明正确性。
+
+只有在用户明确同意后，才可在已有追加配置中增加 `"allowReuse":true`。按知识技能中的 JSON 约定调用 `reuse`。只追加原经验编号、任务与项目指纹、用途、结果、产物指纹及去重键。指纹用于比对，不能还原产物或替代审查，原始经验只能指向最初来源。复用自述在没有重新核对产物前不能作为规则提炼的产物证明。标识统一使用稳定的非敏感 ID，不传原始聊天或路径。相同任务同一结果只登记一次，同项目相同产物也不重复登记。每条经验仅采样前六次正向使用，同一项目最多两次，达到上限返回 enough-evidence。反例仍可登记，复核前暂停晋升。八万字符保护和写入失败回读约束与 capture 一致。
 
 ### 自动下发（可选）
 

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const [op, arg, word] = process.argv.slice(2)
 const file = path.join(os.homedir(), '.config/how-to-work/knowledge.json')
@@ -33,10 +34,103 @@ function account() {
   check(u.available && u.openId && d.appId)
   return { id: u.openId, fingerprint: hash(d.appId + '/' + u.openId) }
 }
-function candidate() {
+const canonical = value => value.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
+const id = value => createHash('sha256').update(canonical(value)).digest('hex').slice(0,24)
+const present = x => typeof x === 'string' && !!x.trim()
+const opaque = x => present(x) && x.length <= 200 && !/[\x00-\x1f]/.test(x)
+const unique = list => new Set(list).size
+
+// No free text from a task is published. A digest alone cannot verify a deliverable.
+// The same deliverable can be challenged later, but may only contribute one use.
+export function feedback(c) {
+  if (typeof c.key !== 'string' || !/^KU-[a-f0-9]{24}$/.test(c.key) || !opaque(c.project) || !opaque(c.task) ||
+      !['test','design','decision','fix'].includes(c.use) ||
+      !['applied','contradicted'].includes(c.result) ||
+      c.verified !== true || c.sensitive !== false || !opaque(c.proof))
+    throw Error('invalid reuse')
+  const ref = c.key.slice(3)
+  const task = id(c.task)
+  const key = 'KR-' + id([ref,task,c.result].join('/'))
+  const body = '<p>复用 ' + [ref,task,id(c.project),c.use,c.result,id(c.proof),key].join(' ') + '</p>'
+  return {key,body,parent:c.key,project:id(c.project),result:c.result,proof:id(c.proof)}
+}
+
+export function parseInbox(body) {
+  const truncated = body.length >= 80000 || /<truncated\b/.test(body)
+  const tail = body.slice(-80000)
+  const activity = new Map()
+  const entry = /<p\b[^>]*>复用 ([a-f0-9]{24}) ([a-f0-9]{24}) ([a-f0-9]{24}) (test|design|decision|fix) (applied|contradicted) ([a-f0-9]{24}) (KR-[a-f0-9]{24})<\/p>/g
+  for (const [,ref,task,project,use,result,proof,key] of tail.matchAll(entry)) {
+    if (key === 'KR-'+id([ref,task,result].join('/')))
+      activity.set(key,{ref,task,project,use,result,proof})
+  }
+  const records = new Map()
+  for (const block of tail.split(/<h3\b[^>]*>/i).slice(1).reverse()) {
+    const marker = block.match(/<p\b[^>]*>(KU-[a-f0-9]{24})<\/p>/)
+    if (!marker || records.has(marker[1])) continue
+    const key = marker[1]
+    const text = block.slice(0,marker.index).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()
+    const events = [...activity.values()].filter(e=>e.ref===key.slice(3))
+    records.set(key,{key,text,events})
+  }
+  const malformed = (tail.match(/<p\b[^>]*>复用 [a-f0-9]{24} /g) || []).length > activity.size ||
+    [...activity.values()].some(e=>!records.has('KU-'+e.ref))
+  return {records:[...records.values()],truncated,malformed}
+}
+
+// Semantic assertions are supplied by the reviewer. This function makes no writes.
+export function assess(record, facts = {}) {
+  const {validity='unknown',relation='none',scope='unknown',basis,target,rule} = facts
+  const used = record.events.filter(e=>e.result==='applied')
+  const uses = unique(used.map(e=>e.task))
+  const projects = unique(used.map(e=>e.project))
+  const disputed = record.events.some(e=>e.result==='contradicted')
+  const supported = present(basis) && present(target) && canonical(target) !== canonical(record.key)
+  let action = uses ? 'retain' : 'observe'
+  if (disputed || validity==='conflict') action='verify'
+  else if (scope==='different') action='keep-separate'
+  else if (validity==='superseded') action=scope==='same' && supported ? 'historical-candidate' : 'verify'
+  else if (validity!=='current') action=validity==='unknown' && !uses && relation==='none' ? 'observe' : 'verify'
+  else if (relation!=='none') {
+    action='verify'
+    if (scope==='same' && supported) {
+      if (relation==='extends') action='merge-candidate'
+      if (relation==='duplicate') action='link-only'
+    }
+  } else if (facts.costlyToRepeat===true && present(basis)) action='retain'
+  else if (!uses && facts.disposable===true && facts.unique===false && present(basis)) {
+    action='archive-candidate'
+  }
+  const independent = Array.isArray(rule?.independentCases)
+    ? unique(rule.independentCases.filter(present).map(canonical)) : 0
+  const checked = new Set(Array.isArray(rule?.checkedArtifacts) ?
+    rule.checkedArtifacts.filter(opaque).map(id) : [])
+  const corroborated = used.filter(e=>checked.has(e.proof))
+  const checkedArtifacts = unique(corroborated.map(e=>e.proof))
+  const gaps = []
+  if (!['retain','merge-candidate'].includes(action) || !present(basis)) gaps.push('current-evidence')
+  if (uses<2) gaps.push('distinct-tasks')
+  if (projects<2) gaps.push('distinct-projects')
+  if (checkedArtifacts<2 || unique(corroborated.map(e=>e.project))<2 ||
+      unique(corroborated.map(e=>e.task))<2) gaps.push('distinct-verified-artifacts')
+  if (independent<2) gaps.push('independent-cases')
+  if (rule?.verified!==true || rule?.portable!==true) gaps.push('verified-portability')
+  for (const field of ['procedure','boundary','counterexample','check']) {
+    if (!present(rule?.[field])) gaps.push(field)
+  }
+  const skill = gaps.length===0
+  return {key:record.key,action,uses,projects,disputed,independent,checkedArtifacts,skill,
+    ruleCandidate:skill ? rule : undefined,missingForRule:rule ? gaps : undefined,
+    target,basis,advisory:true}
+}
+
+function readInput() {
   const s = fs.readFileSync(0, 'utf8')
   check(s.length <= 3000)
-  const c = JSON.parse(s)
+  return JSON.parse(s)
+}
+function candidate() {
+  const c = readInput()
   const parts = [c.topic, c.fact, c.scope, c.evidence]
   check(c.verified === true && c.sensitive === false && ['measurement', 'decision'].includes(c.kind))
   check(parts.every(v => typeof v === 'string' && v.trim() && v.length <= 400 && !/[\x00-\x1f<>]|@|(?:token|password|secret|api[_ -]?key)\s*[:=]|(?:ghp_|sk-)[\w-]{10,}|[?&]\w+=|[a-z]:\\|\/Users\/|\/home\//i.test(v)))
@@ -44,27 +138,28 @@ function candidate() {
   return { key, body: '<h3>' + xml(c.topic) + '</h3><p>' + (c.kind === 'decision' ? '决定' : '实测') + ' · ' + xml(c.fact) + '</p><p>适用范围 ' + xml(c.scope) + '</p><p>证据 ' + xml(c.evidence) + '</p><p>' + key + '</p>' }
 }
 // Fetching the pinned inbox does not depend on Drive indexing or write access.
-function recall(p, user, phrase) {
+function inboxData(p,user) {
   check(validId(p.inbox))
   const {doc,fetch} = owned(p,user,p.inbox)
   check(doc.name === '开发经验收件箱')
   const body = fetch()
   check(body.includes('KU-INBOX'))
-  const truncated = body.length >= 80000 || /<truncated\b/.test(body)
+  return {doc,...parseInbox(body)}
+}
+function recall(p,user,phrase) {
+  const {doc,records:all,truncated,malformed} = inboxData(p,user)
   const records = new Map()
   const norm = text => text.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')
   const terms = norm(phrase).split(' ').filter(Boolean)
-  for (const block of body.slice(-80000).split(/<h3\b[^>]*>/i).slice(1).reverse()) {
-    const text = clean(block)
-    const key = text.match(/\bKU-[a-f0-9]{24}\b/)?.[0]
-    if (!key || records.has(key)) continue
-    const value = text.slice(0,text.indexOf(key)).trim()
+  for (const record of all) {
+    const {key,text:value} = record
     const normalized = norm(value)
     if (terms.some(term => !normalized.includes(term))) continue
-    records.set(key,{key,text:value.slice(0,1800),truncated:value.length > 1800})
+    const {uses,disputed} = assess(record)
+    records.set(key,{key,text:value.slice(0,1800),truncated:value.length > 1800,uses,disputed})
     if (records.size > 5) break
   }
-  return {status:'ok',id:doc.token,url:doc.url,truncated,more:records.size>5,matches:[...records.values()].slice(0,5)}
+  return {status:'ok',id:doc.token,url:doc.url,truncated,malformed,more:records.size>5,matches:[...records.values()].slice(0,5)}
 }
 function main() {
   if (op === 'bind') {
@@ -79,16 +174,28 @@ function main() {
     fs.writeFileSync(file, JSON.stringify({account:user.fingerprint,folders,allowAppend:false},null,2), {flag:'wx',mode:0o600})
     return { status:'configured', folders:folders.length, append:false }
   }
-  check(['status','discover','recent','read','capture'].includes(op))
-  const entry = op === 'capture' && candidate()
+  check(['status','discover','recent','read','capture','reuse','review'].includes(op))
+  const entry = op === 'reuse' ? feedback(readInput()) : op === 'capture' && candidate()
   if (!fs.existsSync(file)) return { status: entry ? 'candidate' : 'unconfigured' }
   const p = JSON.parse(fs.readFileSync(file,'utf8'))
   check(Array.isArray(p.folders) && p.folders.length && p.folders.length <= 12 && p.folders.every(validId))
   const append = p.allowAppend === true && validId(p.inbox)
-  if (op === 'status') return { status: 'configured', folders: p.folders.length, append }
+  const reuse = append && p.allowReuse === true
+  if (op === 'status') return { status: 'configured', folders: p.folders.length, append, reuse }
+  if (op === 'reuse' && !reuse) return {status:'candidate'}
   if (entry && !append) return { status: 'candidate' }
   const user = account()
   check(p.account === user.fingerprint)
+  if (op === 'review') {
+    const {doc,records,truncated,malformed} = inboxData(p,user)
+    const coverage = {url:doc.url,records:records.length,truncated,malformed}
+    if (!arg) return {status:truncated||malformed?'partial':'ok',coverage,items:records.map(r=>({
+      key:r.key,summary:r.text.slice(0,90),events:r.events,...assess(r)
+    }))}
+    const record = records.find(r=>r.key===arg)
+    if (truncated || malformed || !record) return {status:truncated||malformed?'partial':'not-found',coverage}
+    return {status:'ok',coverage,...assess(record,readInput()),text:record.text}
+  }
   const query = s => { check(typeof s === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} ._+-]{0,29}$/u.test(s)); return s }
   if (op === 'discover' || op === 'recent') {
     const phrase = query(arg ?? '我的知识库')
@@ -104,7 +211,7 @@ function main() {
     if (p.inbox) {
       try {
         out.inbox = recall(p,user,op === 'recent' ? '' : phrase)
-        if (out.inbox.truncated) out.status = 'partial'
+        if (out.inbox.truncated || out.inbox.malformed) out.status = 'partial'
       } catch { out.inbox.status = 'unavailable'; out.status = 'partial' }
     }
     if (out.search !== 'ok' && out.inbox.status !== 'ok') out.status = out.inbox.status === 'unconfigured' && op === 'recent' ? 'unconfigured' : 'blocked'
@@ -160,14 +267,31 @@ function appendEntry(p,user,id,doc,fetch,entry) {
   const old = fetch()
   check(old.includes('KU-INBOX') && old.length < 80000 && !old.includes('truncated'))
   if (old.includes(entry.key)) return { status:'duplicate', key:entry.key }
+  if (entry.parent) {
+    const parsed = parseInbox(old)
+    check(!parsed.malformed)
+    const record = parsed.records.find(r=>r.key===entry.parent)
+    check(record)
+    const prior = record.events.filter(e=>e.result===entry.result)
+    if (prior.some(e=>e.project===entry.project && e.proof===entry.proof))
+      return {status:'duplicate'}
+    if (entry.result==='applied' && (prior.length>=6 || prior.filter(e=>e.project===entry.project).length>=2))
+      return {status:'enough-evidence'}
+  }
+  check(old.length + entry.body.length + 256 < 80000)
   check(account().fingerprint === p.account)
   sent = true
   api(['docs','+update','--doc',id,'--command','append','--content','-'],entry.body)
-  check(fetch().split(entry.key).length === 2)
+  const saved = fetch()
+  check(saved.split(entry.key).length === 2)
+  if (entry.parent) check(parseInbox(saved).records.some(r=>r.key===entry.parent &&
+    r.events.some(e=>e.proof===entry.proof && e.project===entry.project && e.result===entry.result)))
   return { status:'saved', key:entry.key, url:doc.url }
 }
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
 try { console.log(JSON.stringify(main())) }
 catch {
   console.log(JSON.stringify({ status:sent ? 'unknown-check-inbox' : 'blocked' }))
   process.exitCode = 1
 } finally { if (locked) fs.rmdirSync(lock) }
+}
