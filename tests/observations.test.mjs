@@ -92,3 +92,73 @@ test('three rounds of synthetic baselines, mismatched budget, unknown identity a
   save(path.join(b,'result.json'),{})
   assert.notEqual(run('compare',a,b).status,0)
 })
+
+const at = n => new Date(Date.UTC(2025,0,1,0,n)).toISOString()
+const step = (n,ok,extra={}) => ({t:'gate',schema:1,run:randomUUID(),session:'a'.repeat(20),
+  context:'b'.repeat(20),release:'1.0.0',at:at(n),steps:[{label:'check',ok}],...extra})
+const effects = events => observe(events).effects
+const verdict = (event,type) => ({t:'review',at:at(20),proof:'f'.repeat(64),verdict:type,
+  ref:observe([event]).pending[0].ref})
+
+test('retries, duplicate logs and unreviewed alerts cannot make a false alarm candidate',()=>{
+  const hits=[step(1,false),step(2,false),step(3,false)]
+  const all=[...hits,hits[0],...hits.map(e=>verdict(e,'false-positive'))]
+  assert.equal(effects(all).attention[0].hits,3)
+  assert.equal(effects(all).candidates.length,0)
+  const other=step(4,false,{session:'c'.repeat(20)})
+  assert.equal(effects([...all,other]).candidates.length,0)
+  const marked=[...all,other,verdict(other,'false-positive')]
+  assert.equal(effects([...all,{...other,context:'d'.repeat(20)},verdict(other,'false-positive')]).candidates.length,0)
+  assert.equal(effects(marked).candidates[0].falseSessions,2)
+  assert.equal(effects([...marked,verdict(other,'environment')]).candidates.length,0)
+  assert.equal(effects([...all,{...other,session:undefined},verdict(other,'false-positive')]).candidates.length,0)
+})
+
+test('ordered matching is bounded by session, version, context, retry, timeout and release',()=>{
+  const a=step(1,false),b=step(2,true)
+  assert.equal(effects([b,a,a]).chains[0].status,'rechecked')
+  assert.equal(effects([b]).chains.length,0)
+  for(const change of [{session:'c'.repeat(20)},{context:'d'.repeat(20)},{release:'1.1.0'},
+      {at:at(400)},{at:a.at},{decision:'release'},{context:undefined},{steps:[{label:'check'}]}]){
+    const x=effects([a,{...b,...change}]).chains[0]
+    assert.ok(!x.passRun)
+  }
+  assert.deepEqual(effects([a,step(2,false),step(3,true)]).chains.map(c=>c.status),['retry','rechecked'])
+  assert.equal(effects([step(1,false,{session:undefined})]).unlinkedHits,1)
+})
+
+test('a later pass needs confirmation plus action and replay artifacts, conflicts revoke support',t=>{
+  const dir=scratch(t)
+  const retro=(...args)=>invoke(dir,path.join(root,'scripts/retro.mjs'),'--days=30000',...args)
+  fs.mkdirSync(path.join(dir,'.workrules'))
+  save(path.join(dir,'.workrules/harness.json'),{skill:{version:'1.0.0'}})
+  fs.mkdirSync(path.join(dir,'scripts'))
+  fs.writeFileSync(path.join(dir,'scripts/gate.mjs'),'// fixture')
+  const a=step(1,false),b=step(2,true)
+  const prev=process.env.HTW_SESSION_ID
+  try {
+    process.env.HTW_SESSION_ID='fixture-session'
+    for(const event of [a,b]) logEvent(dir,event)
+  } finally {
+    if(prev === undefined) delete process.env.HTW_SESSION_ID
+    else process.env.HTW_SESSION_ID=prev
+  }
+  assert.ok(!JSON.stringify(readEvents(dir)).includes('fixture-session'))
+  const ref=effects(readEvents(dir)).chains[0].ref
+  const mark = (proof='2'.repeat(64)) => retro('--effect',ref,'1'.repeat(64),proof).status
+  assert.notEqual(mark(),0)
+  assert.equal(retro('--review',ref,'confirmed','3'.repeat(64)).status,0)
+  assert.notEqual(mark('1'.repeat(64)),0)
+  assert.equal(mark(),0)
+  assert.equal(effects(readEvents(dir)).chains[0].status,'supported')
+  assert.notEqual(mark(),0)
+  assert.equal(retro('--review',ref,'false-positive','4'.repeat(64)).status,0)
+  assert.equal(effects(readEvents(dir)).chains[0].status,'rechecked')
+})
+
+test('historical bursts stay advisory, missing steps and different scopes cannot close them',()=>{
+  const old=(n,ok,scope='all')=>({t:'gate',at:at(n),scope,steps:[{label:'check',ok}]})
+  const e=effects([old(1,false),old(2,false),old(3,false),old(4,true),old(5,false),old(6,true,'partial')])
+  assert.deepEqual(e.history,[{rule:'step.check',hits:4,bursts:2,laterPass:1}])
+  assert.equal(e.candidates.length+e.chains.length,0)
+})

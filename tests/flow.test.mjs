@@ -309,6 +309,8 @@ test('逻辑改动要有测试：小改、没有测试命令、或显式关闭�
 
 test('事件日志与复盘：拦截原因、审计轮数、步骤耗时都能汇总', async () => {
   const p = makeProject()
+  setHarness(p, {skill:{version:fs.readFileSync(path.join(SKILL,'VERSION'),'utf8').trim()}})
+  greenGate(p)
   edit(p, 's1', 'src/pages/Gallery.tsx', bigChange('v1'))
   stop(p, 's1')
   greenGate(p)
@@ -328,6 +330,9 @@ test('事件日志与复盘：拦截原因、审计轮数、步骤耗时都能�
   assert.equal(row('stop.test').skip, 3)
   assert.equal(row('step.构建').hit, 1)
   assert.equal(r.observations.pending.length, 4)
+  const chains = r.observations.effects.chains
+  assert.equal(chains.find(x => x.rule === 'stop.gate').status, 'coverage-restored')
+  assert.deepEqual(chains.filter(x => x.rule === 'stop.audit').map(x=>x.status), ['retry','rechecked'])
   assert.equal(r.stops.block, 2)
   assert.equal(r.stops.approve, 1)
   assert.deepEqual(r.stops.why, { gate: 1, audit: 2 })

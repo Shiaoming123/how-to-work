@@ -28,7 +28,7 @@
  * 防死循环：最多拦 3 次，之后放行并在 reason 里写明未清项。
  */
 import { spawnSync, execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -300,6 +300,13 @@ const main = async () => {
   const version = harnessCfg.skill?.version
   const release = typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : 'unknown'
   const observation = process.env.HTW_OBSERVE === '0' ? {} : { run: randomUUID(), schema: 1, release, checks }
+  if (observation.run && sid !== 'default') {
+    const tag = x => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 20)
+    const files = mine.map(([f,w]) => [f,w.hash]).sort(([a],[b]) => a.localeCompare(b))
+    observation.session = tag(sid)
+    observation.context = tag([harnessCfg, files.map(([f]) => f)])
+    if (ledger) observation.input = tag(files)
+  }
   const meta = readSessionMeta(root, sid)
   if (!problems.length) {
     if (meta.stopBlockCount) writeSessionMeta(root, sid, { ...meta, stopBlockCount: 0 })

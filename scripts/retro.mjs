@@ -32,7 +32,111 @@ const digest = value => createHash('sha256').update(value).digest('hex').slice(0
 const verdicts = ['confirmed', 'false-positive', 'environment']
 const validProof = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
+// Keep a retry burst separate from independently reviewed false alarms.
+const horizon = 6 * 60 * 60 * 1000
+const tagOK = x => typeof x === 'string' && /^[0-9a-f]{20}$/.test(x)
+function track(stream, events) {
+  const active = new Map(), groups = new Map(), chains = []
+  const evidence = new Map()
+  let unlinkedHits = 0
+  for (const e of events) {
+    if (e.t === 'effect' && validProof(e.action) && validProof(e.replay) && e.action !== e.replay)
+      evidence.set(e.ref, e)
+  }
+  for (const x of stream.sort((a,b) => a.time - b.time)) {
+    const {e, rule, state, release, ref, votes, time} = x
+    const context = tagOK(e.context) ? e.context : 'unknown'
+    const key = JSON.stringify([release,rule,context])
+    if (!groups.has(key)) groups.set(key, {release,rule,context,hits:0,reviewed:0,sessions:new Map()})
+    const g = groups.get(key)
+    const linked = release !== 'unknown' && tagOK(e.session) && tagOK(e.context) && Number.isFinite(time)
+    if (state === 'hit') {
+      g.hits++
+      if (!linked) unlinkedHits++
+      if (votes?.size === 1) g.reviewed++
+      if (linked && votes?.size === 1 && votes.has('false-positive')) {
+        if (!g.sessions.has(e.session)) g.sessions.set(e.session, ref)
+      }
+    }
+    const id = JSON.stringify([e.session,rule])
+    let prior = active.get(id)
+    if (!linked || e.decision === 'release') {
+      if (prior) prior.chain.status = linked ? 'released' : 'interrupted'
+      active.delete(id)
+      continue
+    }
+    if (prior && (prior.release !== release || prior.context !== e.context ||
+        time <= prior.time || time - prior.time > horizon || state === 'skip' || state === 'error')) {
+      prior.chain.status = 'interrupted'
+      active.delete(id)
+      prior = null
+    }
+    if (state === 'hit') {
+      if (prior) prior.chain.status = 'retry'
+      const chain = {ref,rule,release,at:e.at,status:'open'}
+      chains.push(chain)
+      active.set(id,{...x,chain,context:e.context})
+    } else if (prior && state === 'pass') {
+      const {chain} = prior
+      active.delete(id)
+      chain.status = 'rechecked'
+      chain.afterSeconds = Math.round((time - prior.time) / 1000)
+      chain.passRun = e.run
+      if (rule === 'stop.gate' && prior.e.decision === 'block' &&
+          tagOK(e.input) && e.input === prior.e.input) chain.status = 'coverage-restored'
+      const proof = evidence.get(prior.ref)
+      if (proof && proof.passRun === e.run && Date.parse(proof.at) >= time &&
+          prior.votes?.size === 1 && prior.votes.has('confirmed')) chain.status = 'supported'
+    }
+  }
+  const candidates = [], attention = []
+  for (const {release,rule,context,hits,reviewed,sessions} of groups.values()) {
+    if (sessions.size >= 2) candidates.push({release,rule,context,hits,reviewed,falseSessions:sessions.size,refs:[...sessions.values()]})
+    else if (hits >= 3) attention.push({release,rule,context,hits,reviewed})
+  }
+  candidates.sort((a,b)=>b.falseSessions-a.falseSessions)
+  return {candidates,attention,chains,unlinkedHits}
+}
+
+// Older gate logs only support a chronological description, never attribution.
+function history(events) {
+  const groups = new Map()
+  for (const e of events.filter(e=>e.t==='gate' && !e.schema && Array.isArray(e.steps))
+    .sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))) {
+    for (const s of e.steps) {
+      if (typeof s?.label !== 'string' || typeof s.ok !== 'boolean') continue
+      const key = JSON.stringify([s.label,e.full,e.iter,e.scope])
+      if (!groups.has(key)) groups.set(key,{rule:'step.'+s.label,hits:0,bursts:0,laterPass:0})
+      const g = groups.get(key), now = Date.parse(e.at)
+      if (!Number.isFinite(now)) continue
+      if (!s.ok) {
+        if (!g.last || now-g.last > horizon) g.bursts++
+        g.hits++
+        g.last = now
+      } else if (g.last && now > g.last) {
+        if (now-g.last <= horizon) g.laterPass++
+        delete g.last
+      }
+    }
+  }
+  return [...groups.values()].filter(g=>g.hits).map(({last,...g})=>g)
+}
+
+function recordEffect(events, ref, action, replay) {
+  const {reviewed,effects} = observe(events)
+  const chain = effects.chains.find(x=>x.ref===ref)
+  const review = reviewed.find(x=>x.ref===ref)
+  if (!['rechecked','coverage-restored'].includes(chain?.status) ||
+      review?.verdicts.length !== 1 || review.verdicts[0] !== 'confirmed' ||
+      !validProof(action) || !validProof(replay) || action === replay)
+    throw Error('Expected confirmed hit, matching recheck and distinct action/replay SHA256')
+  logEvent(ROOT,{t:'effect',ref,passRun:chain.passRun,action,replay})
+  if (!readEvents(ROOT).some(e=>e?.t==='effect' && e.ref===ref && e.passRun===chain.passRun && e.action===action && e.replay===replay))
+    throw Error('Effect write could not be verified')
+}
+
 export function observe(events) {
+  const stream = []
   const rows = new Map(), pending = [], reviewed = [], seen = new Set(), reviews = new Map()
   let legacy = 0, invalid = 0, duplicates = 0
   for (const e of events) {
@@ -54,9 +158,10 @@ export function observe(events) {
         confirmed:0, 'false-positive':0, environment:0, conflict:0, unreviewed:0 })
       const row = rows.get(key)
       row[state]++
-      if (state !== 'hit') return
       const ref = digest(JSON.stringify([e.run, rule, index]))
       const votes = reviews.get(ref)
+      if (e.t !== 'lookup') stream.push({e,rule,release,state,ref,votes,time:Date.parse(e.at)})
+      if (state !== 'hit') return
       if (votes) reviewed.push({ ref, release, rule, at:e.at, verdicts:[...votes] })
       if (votes?.size === 1) row[[...votes][0]]++
       else if (votes) row.conflict++
@@ -78,7 +183,8 @@ export function observe(events) {
     } else if (e.t === 'lookup' && ['discover','recent'].includes(e.op)) add('lookup.' + e.op, e.state)
     else invalid++
   }
-  return { schema:1, legacy, invalid, duplicates, rows:[...rows.values()], pending, reviewed }
+  const effects = { ...track(stream, events), history:history(events) }
+  return { schema:1, effects, legacy, invalid, duplicates, rows:[...rows.values()], pending, reviewed }
 }
 
 function review(events, ref, verdict, proof) {
@@ -151,6 +257,11 @@ export function summarize(events) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename
 if (isMain) {
   const events = readEvents(ROOT).filter((e) => Date.parse(e?.at) >= since && Date.parse(e.at) <= Date.now())
+  if (args.includes('--effect')) {
+    const start = args.indexOf('--effect') + 1
+    recordEffect(events, ...args.slice(start, start + 3))
+    process.exit(0)
+  }
   if (args.includes('--review')) {
     const start = args.indexOf('--review') + 1
     review(events, ...args.slice(start, start + 3))
@@ -181,6 +292,12 @@ if (isMain) {
     for (const x of o.rows)
       line('  ' + x.release + ' ' + x.rule + ' 通过/空结果 ' + x.pass + ' 命中 ' + x.hit + ' 跳过 ' + x.skip + ' 异常 ' + x.error +
         ' 确认 ' + x.confirmed + ' 误报 ' + x['false-positive'] + ' 环境 ' + x.environment + ' 冲突 ' + x.conflict)
+    line('跨会话误报候选 ' + o.effects.candidates.length + ' · 已关联触发 ' + o.effects.chains.length + ' · 无法关联 ' + o.effects.unlinkedHits)
+    for (const x of o.effects.candidates) line('  ' + x.release + ' ' + x.rule + ' 已复核误报会话 ' + x.falseSessions + ' · ' + x.refs.join(', '))
+    for (const x of o.effects.attention) line('  重复触发待排查 ' + x.rule + ' ×' + x.hits)
+    for (const x of o.effects.history.filter(x => x.hits >= 3))
+      line('  旧日志线索 ' + x.rule + ' 失败 ' + x.hits + ' 次，分 ' + x.bursts + ' 组，随后通过 ' + x.laterPass + ' 组')
+    for (const x of o.effects.chains.slice(-5)) line('  ' + x.ref + ' ' + x.rule + ' ' + x.status)
     line('待复核 ' + o.pending.length + ' 条，最近五条如下。完整编号见 --json。缺记录表示未知。')
     for (const x of o.pending.slice(-5)) line('  ' + x.at + ' ' + x.rule + ' ' + x.ref)
   }

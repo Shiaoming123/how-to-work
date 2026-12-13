@@ -129,6 +129,16 @@ export function logEvent(root, ev) {
         if (typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version)) release = version
       } catch { /* older harness */ }
       ev = { ...ev, schema: 1, release, run: crypto.randomUUID() }
+      const sid = process.env.HTW_SESSION_ID || process.env.CLAUDE_SESSION_ID || process.env.CODEX_THREAD_ID
+      if (ev.t === 'gate' && sid && sid !== 'default') {
+        const tag = x => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 20)
+        ev.session = tag(sid)
+        try {
+          const config = fs.readFileSync(path.join(root, '.workrules', 'harness.json'), 'utf8')
+          const gate = fs.readFileSync(path.join(root, 'scripts', 'gate.mjs'), 'utf8')
+          ev.context = tag([config, gate, ev.full, ev.iter, ev.scope])
+        } catch { /* no reliable scope, leave unpaired */ }
+      }
     }
     fs.appendFileSync(path.join(root, EVENTS_REL), `${JSON.stringify({ at: new Date().toISOString(), ...ev })}\n`, 'utf8')
   } catch {
