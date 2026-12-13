@@ -28,6 +28,7 @@
  * 防死循环：最多拦 3 次，之后放行并在 reason 里写明未清项。
  */
 import { spawnSync, execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -103,7 +104,7 @@ function tempLeftovers(root, state) {
  * （进程/端口/临时目录/大文件/磁盘/构建时效）；没有或它自己坏了，退回通用 tempPrefixes 扫描。
  * 这样 hook 本身不绑定任何具体项目。
  */
-function systemProblems(root, state) {
+function systemProblems(root, state, checks) {
   const script = path.join(root, 'scripts', 'inspect-system.mjs')
   if (fs.existsSync(script)) {
     try {
@@ -119,6 +120,7 @@ function systemProblems(root, state) {
       /* 检查脚本自身出错 → 退回通用扫描，不能因此卡死收工 */
     }
   }
+  checks.system = fs.existsSync(script) ? 'error' : 'skip'
   return tempLeftovers(root, state).map((d) => `  · ${path.basename(d)}（超过 1 小时且 15 分钟无写入）`)
 }
 
@@ -127,7 +129,7 @@ function systemProblems(root, state) {
  * 项目接入后必须有 .workrules/harness.json，且不缺、不过期、没有 todo。
  * 校验逻辑只有一份（scripts/harness.mjs），hook 不重复实现。
  */
-function harnessProblems(root) {
+function harnessProblems(root, checks) {
   const script = path.join(root, 'scripts', 'harness.mjs')
   if (!fs.existsSync(script)) {
     return ['项目已接入但缺少 scripts/harness.mjs —— 从 skill 复制，再跑 node scripts/harness.mjs --init']
@@ -141,8 +143,10 @@ function harnessProblems(root) {
   try {
     const parsed = JSON.parse(r.stdout)
     if (parsed.ok) return []
+    if (typeof parsed.ok !== 'boolean') checks.harness = 'error'
     return Array.isArray(parsed.problems) && parsed.problems.length ? parsed.problems : ['harness 检查未通过（没有返回原因）']
   } catch {
+    checks.harness = 'error'
     const firstErr = String(r.stderr || '').trim().split('\n')[0] || '无输出'
     return [`harness 检查脚本执行失败（exit ${r.status}）：${firstErr}`]
   }
@@ -200,10 +204,12 @@ const main = async () => {
   const cfg = (readHarness(root) || {}).audit || {}
   const trivialLines = Number.isFinite(cfg.trivialLines) ? cfg.trivialLines : 8
   const maxRounds = Number.isFinite(cfg.maxRounds) ? cfg.maxRounds : 2
+  const checks = { gate: 'pass', audit: 'skip', reaudit: 'skip', test: 'skip', system: 'pass', harness: 'pass' }
   const first = new Set()
   const again = new Set()
   for (const [f, w] of mine) {
     if (w.hash === DELETED || !isUiFile(f) || isTrivial(root, f, trivialLines)) continue
+    checks.audit = 'pass'
     const page = pageOf(f)
     const since = Date.parse(w.firstAt || '') || 0
     const rounds = readAudits(root, page).filter((t) => t >= since)
@@ -212,10 +218,11 @@ const main = async () => {
       continue
     }
     if (rounds.length >= maxRounds) continue
+    checks.reaudit = 'pass'
     let mtime = 0
     try {
       mtime = fs.statSync(path.join(root, f)).mtimeMs
-    } catch {}
+    } catch { checks.reaudit = 'error' }
     if (mtime > rounds[rounds.length - 1]) again.add(page)
   }
 
@@ -225,6 +232,7 @@ const main = async () => {
   const logicLines = Number.isFinite(verify.logicLines) ? verify.logicLines : 20
   let untested = []
   if (harnessCfg.commands?.test && verify.testWithLogic !== false && !mine.some(([f]) => isTestFile(f))) {
+    checks.test = 'pass'
     untested = mine
       .filter(([f, w]) => w.hash !== DELETED && isLogicFile(f) && !isTrivial(root, f, logicLines))
       .map(([f]) => f)
@@ -266,7 +274,8 @@ const main = async () => {
     )
   }
   /* 第 4 条：机器资源。 */
-  const sys = systemProblems(root, readState(root) || {})
+  const sys = systemProblems(root, readState(root) || {}, checks)
+  if (checks.system !== 'pass') checks.temp = sys.length ? 'hit' : 'pass'
   if (sys.length) codes.push('system')
   if (sys.length) {
     problems.push(
@@ -277,7 +286,7 @@ const main = async () => {
     )
   }
   /* 第 5 条：harness 契约。栈变了、契约过期了，后续所有检查都可能测错对象。 */
-  const harness = harnessProblems(root)
+  const harness = harnessProblems(root, checks)
   if (harness.length) codes.push('harness')
   if (harness.length) {
     problems.push(
@@ -287,10 +296,14 @@ const main = async () => {
     )
   }
 
+  for (const code of codes) if (checks[code] === 'pass') checks[code] = 'hit'
+  const version = harnessCfg.skill?.version
+  const release = typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : 'unknown'
+  const observation = process.env.HTW_OBSERVE === '0' ? {} : { run: randomUUID(), schema: 1, release, checks }
   const meta = readSessionMeta(root, sid)
   if (!problems.length) {
     if (meta.stopBlockCount) writeSessionMeta(root, sid, { ...meta, stopBlockCount: 0 })
-    appendEvent(root, { t: 'stop', sid, decision: 'approve', files: mine.length })
+    appendEvent(root, { t: 'stop', sid, ...observation, decision: 'approve', files: mine.length })
     emit({ decision: 'approve', reason: '本会话的写入都过了闸门 / 审计到位 / 机器资源干净 / harness 已适配' })
     return
   }
@@ -299,7 +312,7 @@ const main = async () => {
   writeSessionMeta(root, sid, { ...meta, stopBlockCount: count })
 
   if (payload.stop_hook_active && count > MAX_BLOCKS) {
-    appendEvent(root, { t: 'stop', sid, decision: 'release', why: codes, files: mine.length })
+    appendEvent(root, { t: 'stop', sid, ...observation, decision: 'release', why: codes, files: mine.length })
     emit({
       decision: 'approve',
       reason:
@@ -309,7 +322,7 @@ const main = async () => {
     return
   }
 
-  appendEvent(root, { t: 'stop', sid, decision: 'block', why: codes, files: mine.length })
+  appendEvent(root, { t: 'stop', sid, ...observation, decision: 'block', why: codes, files: mine.length })
   emit({ decision: 'block', reason: problems.join('\n\n') })
 }
 

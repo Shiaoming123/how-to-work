@@ -13,8 +13,8 @@ assert.equal(hash(JSON.stringify(tasks)),m.suite)
 assert.equal(m.rounds.length,3)
 const blind=[],runs=[],trace=[]
 const {base,...alternates}=m.arms
-assert.equal(new Set(Object.values(m.arms).map(a=>a.hash)).size,5)
-const kinds={narrow:'adjust',coverage:'add',trim:'remove',omit:'remove'}
+assert.equal(new Set(Object.values(m.arms).map(a=>a.hash)).size,m.profile?1:5)
+const kinds=m.profile?{}:{narrow:'adjust',coverage:'add',trim:'remove',omit:'remove'}
 assert.deepEqual(Object.keys(alternates).sort(),Object.keys(kinds).sort())
 const used=new Set()
 for(const [idx,row] of m.rounds.entries()){
@@ -64,8 +64,9 @@ if(process.argv[3]==='--blind'){
 const review=json(path.join(dir,'review.json'))
 assert.equal(review.digest,hash(JSON.stringify(blind)),'stale review')
 assert.deepEqual(Object.keys(review.grades).sort(),blind.map(x=>x.key).sort())
-const result={advisory:true,digest:review.digest,byArm:{},recommendations:{},trace}
-const replacements=process.argv[3]?json(process.argv[3]):{}
+const protocol=hash(JSON.stringify(['score.mjs','decision.mjs','protocol.md'].map(f=>hash(read(path.join(import.meta.dirname,f))))))
+const result={manifest:hash(JSON.stringify(m)),protocol,advisory:true,digest:review.digest,byArm:{},recommendations:{},trace}
+const replacements=process.argv[3] && process.argv[3]!=='--verify'?json(process.argv[3]):{}
 for(const arm of Object.keys(m.arms)){
   const perRound=runs.map(batch=>{
     const entries=Object.entries(batch[arm])
@@ -90,7 +91,8 @@ for(const [arm,kind] of Object.entries(kinds)){
   const replacement=replacements[arm]
   const covered=kind==='remove' && hasReplacement(replacement,m.arms[arm].hash)
   const outcome=decide(kind,pairs,{covered,smaller:m.arms[arm].bytes<base.bytes})
-  result.recommendations[arm]={outcome,pairs,replacement:covered?replacement:undefined}
+  result.recommendations[arm]={outcome,pairs,...(covered?{replacement}:{})}
 }
-write(path.join(dir,'result.json'),JSON.stringify(result,null,2))
+if(process.argv[3]==='--verify') assert.deepEqual(result,json(path.join(dir,'result.json')))
+else write(path.join(dir,'result.json'),JSON.stringify(result,null,2))
 console.log(JSON.stringify(Object.fromEntries(Object.entries(result.recommendations).map(([k,v])=>[k,v.outcome]))))

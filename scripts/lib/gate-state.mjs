@@ -122,6 +122,14 @@ export function headTreeIfClean(root) {
 export function logEvent(root, ev) {
   try {
     fs.mkdirSync(path.join(root, STATE_DIR), { recursive: true })
+    if (['gate', 'lookup'].includes(ev.t) && process.env.HTW_OBSERVE !== '0') {
+      let release = 'unknown'
+      try {
+        const version = JSON.parse(fs.readFileSync(path.join(root, '.workrules', 'harness.json'), 'utf8')).skill?.version
+        if (typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version)) release = version
+      } catch { /* older harness */ }
+      ev = { ...ev, schema: 1, release, run: crypto.randomUUID() }
+    }
     fs.appendFileSync(path.join(root, EVENTS_REL), `${JSON.stringify({ at: new Date().toISOString(), ...ev })}\n`, 'utf8')
   } catch {
     /* 日志写不了不影响闸门结论 */

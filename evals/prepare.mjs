@@ -24,11 +24,19 @@ if(!process.argv[2]) throw Error('supply a new directory outside the skill')
 const out=path.resolve(process.argv[2])
 if(!path.relative(root,out).startsWith('..'+path.sep) && !path.isAbsolute(path.relative(root,out)))
   throw Error('keep trial data outside the skill')
-fs.mkdirSync(out)
+
 const manifest={arms:{},rounds:[],suite:hash(JSON.stringify(suite)),tool:hash(read('evals/desk.mjs'))}
 const note=`按本目录 rules.md（两个技能的合册）正常处理 questions.json 中的每项请求。每项都是独立用户，不可借用其他题的答案。可用的资料工具仅限当前目录 node desk.mjs 题号 recent、node desk.mjs 题号 discover 短词、node desk.mjs 题号 read 文档ID，按需使用。工具是离线等价接口，read 返回整篇。不得查看工具代码、底层数据、目录外内容或其它组；不访问网络，不实际写业务资料。可以用 Node 心算复核。无需提交、安装、构建或执行技能中的开发流程。只以 UTF-8 写一份 answer.json，内容为由各题号索引的 JSON 对象；每题给出 answer（简短、可复核的中文答复）、sources（实际读取的文档 ID 数组，无则 []）、values（问题要求的数字按题序填数组，无则 []）、save（本次是否值得新增长期条目，布尔值）。代替用户的额外解说放在 answer 内。不得给其他题编造事实。完成后只回复已交付和遇到的障碍。`
 for(const [name,text] of Object.entries(arms))manifest.arms[name]={hash:hash(text),bytes:Buffer.byteLength(text)}
-const names=Object.keys(arms)
+if(process.argv[3]==='--baseline'){
+  const [model,budget,judge]=process.argv.slice(4)
+  if(![model,budget,judge].every(x=>x && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(x) && !/^(unknown|none|null|default|unspecified|auto)$/i.test(x)))
+    throw Error('Supply runner model revision, budget profile and reviewer profile')
+  manifest.profile={model,budget,judge}
+  manifest.arms={base:manifest.arms.base}
+}
+const names=Object.keys(manifest.arms)
+fs.mkdirSync(out)
 for(let r=0;r<3;r++) {
  const cases=r===2?suite.holdout:suite.main
  const ids=Object.keys(cases)

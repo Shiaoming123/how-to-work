@@ -289,9 +289,23 @@ function appendEntry(p,user,id,doc,fetch,entry) {
   return { status:'saved', key:entry.key, url:doc.url }
 }
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-try { console.log(JSON.stringify(main())) }
+let result
+try { result = main(); console.log(JSON.stringify(result)) }
 catch {
   console.log(JSON.stringify({ status:sent ? 'unknown-check-inbox' : 'blocked' }))
   process.exitCode = 1
 } finally { if (locked) fs.rmdirSync(lock) }
+// Project copies only. Never log the query, documents, account or CLI output.
+if (['recent','discover'].includes(op) && process.env.HTW_OBSERVE !== '0') {
+  try {
+    const root = path.resolve(import.meta.dirname, '..')
+    if (fs.existsSync(path.join(root,'.workrules','harness.json'))) {
+      const {logEvent} = await import('./lib/gate-state.mjs')
+      const state = result?.status === 'ok'
+        ? (result.results.length || result.inbox.matches.length ? 'hit' : 'pass')
+        : result?.status === 'unconfigured' ? 'skip' : 'error'
+      logEvent(root,{t:'lookup',op,state})
+    }
+  } catch { /* observation must not change the answer */ }
+}
 }

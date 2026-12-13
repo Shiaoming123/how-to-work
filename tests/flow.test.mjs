@@ -321,6 +321,13 @@ test('事件日志与复盘：拦截原因、审计轮数、步骤耗时都能�
   logEvent(p.root, { t: 'rule', id: 'low-contrast', hits: 3 })
 
   const r = summarize(readEvents(p.root))
+  const row = id => r.observations.rows.find(x => x.rule === id)
+  assert.equal(row('stop.gate').hit, 1)
+  assert.equal(row('stop.gate').pass, 2)
+  assert.equal(row('stop.audit').hit, 2)
+  assert.equal(row('stop.test').skip, 3)
+  assert.equal(row('step.构建').hit, 1)
+  assert.equal(r.observations.pending.length, 4)
   assert.equal(r.stops.block, 2)
   assert.equal(r.stops.approve, 1)
   assert.deepEqual(r.stops.why, { gate: 1, audit: 2 })
