@@ -80,3 +80,29 @@ test('discover resolved answers without ids and preserve case-sensitive identifi
  assert.equal(lookup().status,'stale')
  assert.equal(lookup().result,undefined)
 })
+
+test('index returns bounded leads without opening proof files or leaking answers',t=>{
+ const project=setup(t),{run,set}=project()
+ const {id,rev}=run('open',{...issue,scope:'Living room',topic:'TV card'})
+ run('resolve',{id,rev,...end})
+ set('new value')
+ for(let i=0;i<6;i++)run('open',{...issue,topic:'Other '+i})
+ const original=fs.readFileSync
+ let reads=0
+ t.mock.method(fs,'readFileSync',function(file,...args){
+  if(String(file).endsWith('policy.md')) reads++
+  return original.call(this,file,...args)
+ })
+ const page=run('index')
+ assert.equal(page.items.length,5)
+ assert.equal(page.more,true)
+ assert.ok(page.items.every(r=>r.status==='open'))
+ const hit=run('index',{query:'ROOM'})
+ assert.deepEqual(hit.items,[{id,topic:'TV card',status:'unchecked'}])
+ assert.equal(run('index',{query:'TV card'}).more,false)
+ assert.deepEqual(run('index',{query:'size 24'}).items,[])
+ assert.deepEqual(project('another').run('index').items,[])
+ assert.equal(reads,0)
+ assert.equal(run('show',{id}).status,'stale')
+ assert.ok(reads>0)
+})

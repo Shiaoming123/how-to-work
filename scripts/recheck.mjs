@@ -57,6 +57,22 @@ export function pendingCount(root,home=os.homedir()){
 }
 export function review(project,op,data={},home=os.homedir()){
  const root=fs.realpathSync.native(project),dir=store(root,home),heads=revisions(dir)
+ if(op==='index'){
+  // Only inspect latest local records. Never read evidence or expose an unverified answer.
+  const fold=s=>s.normalize('NFC').toLowerCase()
+  const query=data.query===undefined?'':fold(field(data.query,120))
+  const hits=[]
+  for(const [id,rev] of heads){
+   const row=load(dir,id,rev)
+   const topic=field(row.topic,90),scope=field(row.scope,120)
+   if(query && ![topic,scope].some(s=>fold(s).includes(query)))continue
+   hits.push({id,topic,status:row.status==='open'?'open':'unchecked',at:field(row.at)})
+  }
+  hits.sort((a,b)=>Number(b.status==='open')-Number(a.status==='open') ||
+   b.at.localeCompare(a.at) || a.id.localeCompare(b.id))
+  const items=hits.slice(0,5).map(({id,topic,status})=>({id,topic,status}))
+  return {status:'ok',items,more:hits.length>items.length}
+ }
  if(op==='list'||op==='all'){
   const items=[]
   for(const [id,rev] of heads){
@@ -109,9 +125,10 @@ const isMain=()=>{
 }
 if(isMain()){
  try{
-  const [op='list',id]=process.argv.slice(2)
-  requireValue(['list','all','show','open','resolve','reopen'].includes(op))
-  const input=op==='list'||op==='all'?{}:op==='show'?{id}:JSON.parse(fs.readFileSync(0,'utf8'))
+  const [op='list',id,...extra]=process.argv.slice(2)
+  if(op==='index')requireValue(!extra.length,'quote-query')
+  requireValue(['index','list','all','show','open','resolve','reopen'].includes(op))
+  const input=op==='index'?{query:id}:op==='list'||op==='all'?{}:op==='show'?{id}:JSON.parse(fs.readFileSync(0,'utf8'))
   console.log(JSON.stringify(review(path.resolve(import.meta.dirname,'..'),op,input)))
  }catch(e){
   const reason=/^[a-z-]+$/.test(e.message)?e.message:'unavailable'
