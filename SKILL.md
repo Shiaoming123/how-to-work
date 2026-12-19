@@ -3,7 +3,7 @@ name: how-to-work
 description: 审计闸门驱动的产品开发规范（HowToWork）。开发或改动产品的任何一层（交互、UI、组件、布局、动效、数据存储、接口封装）、给项目搭质量闸门与可复用规范、或让规范随项目演进时使用。触发场景：新项目启动、新功能、加控件/页面/交互、修溢出错位、改响应式、被反馈"不专业/不像成品"、同类问题反复出现、换技术栈（Web→App/桌面/CLI）、把某个项目的经验沉淀成流程。
 license: MIT
 metadata:
-  version: "3.9.0"
+  version: "3.10.0"
 ---
 
 # 审计闸门驱动的产品开发
@@ -80,7 +80,7 @@ metadata:
 
 ## 完成判据
 
-1. **功能通**：主流程能走完，错误路径有提示，中断能恢复；改过的逻辑有用例或场景断言覆盖
+1. **功能通**：在授权内实际走通受影响的用户路径，检查报错和恢复；改过的逻辑有用例或场景断言覆盖
 2. **闸门绿**：本次改动都有过闸门的记录（`node scripts/gate.mjs --status` 无未过项）
 3. **审计到位**：按档位审过，P0/P1 清零；P2 已修或已记进待办
 4. **规范同步**：新用到的 token、组件、交互、规则都已回填
@@ -93,7 +93,7 @@ metadata:
 
 ## 快与稳
 
-- **快**靠范围与并行：改哪块验哪块；互不依赖的审计/排查并行派，每个 prompt 自包含并写明"你只负责 X，不要动 Y"。**稳**靠同一套闸门，不允许"这次特殊"。冲突时稳优先。
+- **按需协作**：简单任务直接做，不额外规划或派人。独立工作收益高于协调成本才拆分，明确权限和交付物，主助手核验证据。保留原有闸门与必审项。
 - **产物零歧义**：同类脚本合并成带参数的一个；一次性脚本用完即删；不留 `TODO`、注释掉的死代码、`v2/new/old` 后缀。
 - **优化必须可验证**：说"变快了"就给前后耗时。没有数字的优化等于没做。
 
@@ -130,7 +130,7 @@ metadata:
 | 检索现成方案 / 逆向与爬取 | `references/recon-first.md`、`references/recon-rea-scrapling.md` |
 | **界面工作入口**（token、人因、布局稳定、动效、视觉方向） | `references/ui.md`；视觉方向可先用 `frontend-design` |
 | 闸门：跑法、范围、组成、耗时预算 | `references/gate.md` |
-| 独立审计：档位、模板、收敛 | `references/audit-subagent.md` |
+| 委派与独立审计：分工、验收、收敛 | `references/audit-subagent.md` |
 | 审计规则与可信度（变异/夹具/交叉验证） | `references/audit-rules.md`、`references/audit-trust.md` |
 | 自维稳与收尾清理（探针/拦截/清理 + harness 契约） | `references/self-maintenance.md` |
 | 自进化、版本锁 | `references/self-evolution.md` |

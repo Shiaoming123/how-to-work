@@ -101,13 +101,8 @@ Claude Code 的 `SubagentStop` 只把 `last_assistant_message` 交给 hook，看
 页面名取文件名（`Gallery.tsx` → `Gallery`）；`index.tsx` 取所在目录名（`settings/index.tsx` → `settings`）。
 Stop hook 的拦截提示里会直接给出它要的页面名，照抄即可。
 
-**在 Claude Code 里怎么派**：用 Agent/Task 工具，`subagent_type` 选只读或通用型；
-互不依赖的页面一次并行派多个，每个 prompt 都自包含并写明"你只负责 X，不要动 Y"。
+**委派与交接**：宿主允许时，独立排查可并行（Claude Code 用 Agent/Task），共享写入串行。每人拿到完整目标、可读写范围、交付物和验证方法。审计只读，沿用上面的登记格式。
+主助手等完成通知，遇到阻塞或关键决策再查进度。只带回结论、证据位置和缺口，核对实际产物后再整合。反馈指出复现条件、预期和实测差异；重复失败先换假设，必要时带上约束和证据换人，保留未提交工作。
+批量验收优先复用截图、对照表或现有预览，让用户能直接比较。未验证的部分明确标出。
 
-## 子 agent 常常能抓到你看不到的东西
-
-真实案例（三条都是当时方案里的真实缺陷，不是打字错误级别的）：
-
-- 指出 `.switch` 缺 `position: relative`，`::after` 没有定位上下文 —— 实现时默认它会在
-- 指出弹层定位该用 Floating UI 的 `flip + size`，而不是手写的 `getBoundingClientRect` 测量
-- 指出 `min-width: 0` 是"给下界开了闸"，会一路压到不可读
+审计时留意容易漏掉的细节，例如开关缺定位上下文、浮层未用 flip + size 避让、min-width: 0 导致文字挤到不可读。
